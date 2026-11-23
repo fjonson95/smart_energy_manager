@@ -74,6 +74,33 @@ Mätningar gjorda 2026-10-18/19 mot den skarpa HA-instansen. Ingen styrning
 
 ### 2.3 Rum
 
+Uponor: C1 = nere, C2 = uppe. Ytor från Fredrik 2026-11-21. "Medel" = ingår i
+`avg_temp` (`switch.<rum>_ingar_i_medelvarde`).
+
+| Termostat | Rum | Plan | m² | Medel |
+|---|---|---|---|---|
+| C1_T1 | `renee_lekrum` | nere | 14,70 | |
+| C1_T2 | `hallen` | nere | 16,96 | |
+| C1_T3 | `tv_rum` | nere | 13,87 | ✓ |
+| C1_T4 | `gammla_kontor` | nere | 8,57 | ✓ |
+| C1_T5 | `badrum` | nere | 5,49 | |
+| C1_T6 | `vardagsrum` | nere | 23,68 | |
+| C1_T7 | `koket` | nere | 17,84 | |
+| C2_T1 | `emmas_gammla` | uppe | 14,61 | ✓ |
+| C2_T2 | `sovrum_r_f` | uppe | 14,63 | ✓ |
+| C2_T3 | `sovrum_olivia` | uppe | 14,61 | ✓ |
+| C2_T4 | `allrum` | uppe | 33,63 | ✓ |
+| C2_T5 | `kontor` | uppe | 14,61 | ✓ |
+| C2_T6 | `badrum_uppe` | uppe | 7,82 | |
+| – | rum med analog termostat (egen reglering, syns inte i HA) | nere | 23,39 | |
+
+Summa: nere 124,50 m² (inkl. det analoga rummet), uppe 99,91 m², totalt **224,41 m²**.
+`avg_temp` täcker 114,53 m² (51 %). Det analoga rummet (10 % av ytan) har en egen termostat och drar inte hela tiden. HA ser inte när det värmer, och det går bara att påverka via framledningen.
+
+Övervåningen får merparten av sin värme från nedervåningen, så de flesta rummen uppe står idle över sitt börvärde. En sänkning nere märks uppe med fördröjning. Rum uppe med högt börvärde (allrum, kontor, badrum uppe) öppnar då sina egna slingor och kompenserar. Bara C2_T2 (sovrum_r_f) är bebott, de övriga sovrummen står tomma (uppgift 2026-11-21).
+Vid stegtestets start (20 nov 22:00) värmde bara allrum, badrum, Renées lekrum
+och badrum uppe: 61,6 m², plus det manuella rummet, alltså ~85 m² eller 38 % av ytan.
+
 - Rumstermostater: `climate.*` (t.ex. `tv_rum`, `sovrum_r_f`, `sovrum_olivia`,
   `koket`, `hallen`, …). Attribut: `current_temperature`, `temperature`,
   `hvac_action`, `pulse_width_modulation` (värmeandel, 70–85 %), `status`.
@@ -255,6 +282,58 @@ Golvvärmekretsen enligt Shelly (timmedel):
   prisskillnaden mellan sänknings- och återhämtningstimmarna är stor (till
   exempel en kvällstopp mot natten). Ekonomin mättes inte i det här testet.
 - Automationen `sem_test_seltemp_steg` är borttagen efter testet.
+- **Begränsningar** (påpekat av Fredrik 21 nov):
+  - Rumsbörvärdena låg kvar.
+  - Uponor-termostaterna pulsmodulerar sina slingor (`hvac_action` växlar heating/idle i ~25/5-minuterscykler).
+  - En slinga (23,4 m² nere) har en analog termostat som HA varken ser eller styr.
+  - Vid start värmde bara allrum (bv 22), badrum (22), Renées lekrum (20,5) och badrum uppe (21). Kök, vardagsrum och sovrummen låg över sina börvärden och var stängda.
+  - `avg_temp` (7 rum, flera stängda) är därför ett trubbigt komfortmått.
+  - Testet mäter "kallare framledning med fria termostater". Tre timmar är troligen för kort för att termostaterna ska hinna kompensera; totalflödet låg still på 14,4–14,7 l/min med Δp-c-pump.
+  - Vid längre sänkningar kompenserar de rum som ligger under börvärdet, och vinsten minskar.
+  - Nästa test måste logga per rum: temperatur, börvärde och andel av tiden "heating".
+
+### 4.7 G0: förvärmning och kvällssänkning (sön 22 nov)
+
+Upplägg: förvärmning 08–14 med `seltemp` 22,5. Sänkning 15:30–21:00 med `seltemp` 19 och −1 K i rum med högt börvärde eller börvärde nära rumstemperaturen (badrum, allrum, kontor, badrum uppe, Renées lekrum, hallen, tv-rum, gamla kontoret). Återställning 21:00 till ordinarie värden. Avbrottsvillkoren (sovrum_r_f < 17 °C, `avg_temp` < 19,5 °C) löste inte ut.
+
+Referens: lördag 21 nov med ordinarie inställning. Spotpris söndag: 08–11 ~95–100 öre, 15–21 137–157 öre, 21–24 ~124–140 öre.
+
+Störningar:
+- Soligt 10–14 båda dagarna (18,9 kWh sol på söndagen). Solen värmde rummen mitt på dagen och dolde förvärmningen.
+- Varmvattenladdning 19:39–20:43 på söndagen. Dess el är borträknad (pumpen värmde inte golvet då).
+- Söndagskvällen var 0,8 K kallare ute än lördagskvällen, och natten mot måndag ~3 K kallare (−1…−2 °C). Jämförelserna nedan är justerade med husets förlustfaktor, ~0,13 kW/K i Shellys skala.
+- `auxheaterstatus` visade heating 10:19–10:37 och 20:40–21:37, men `auxheaterlevel` var 0 % och patronens faser (L1/L3) drog 0,0–0,2 A. **Patronen gick inte.** Status-flaggan räcker inte för att avgöra om patronen går. Använd nivån eller fasströmmarna.
+
+Timmedel och summor (värme = Shelly, golvkretsen; el = `ivt_total_active_power`):
+
+| Period | `avg_temp` sön | lör | Värme sön | lör (justerad) | El sön | lör | Ute sön / lör |
+|---|---|---|---|---|---|---|---|
+| 06–08 (baslinje) | 20,3 | – | 2,45 kW | – | 0,80 kW | – | 1,3 |
+| 08–11 förvärmning | 20,27 → 20,65 | – | 10,9 kWh | 7,4 (baslinje) | 4,1 kWh | 2,4 | 0,4 |
+| 11–14 sol | 20,65 → 20,95 | 20,42 → 20,87 | 4,6 kWh | – | 1,6 kWh | – | 2,5 |
+| **15–21 sänkning** | 20,89 → ~20,38 | 20,82 → ~20,52 | **4,5 kWh** | 12,9 | **~1,6 kWh** | 4,5 | 0,4 / 1,1 |
+| **21–24 återhämtning** | 20,27 → 20,25 | 20,55 → 20,49 | **13,9 kWh** | 8,7 | **5,4 kWh** | 2,9 | −1,1 / 2,1 |
+| 00–07 natt | 20,26 → 20,05 | 20,40 → 20,44 | 3,03 kW | 2,92 | 1,11 kW | – | −1,5 / 1,8 |
+
+Pumpens värmeräknare (`nrgsuppheating`, heltal): 6 kWh under sänkningen mot 18 på lördagen, 17 kWh under återhämtningen 21–24 mot 10.
+
+Per våning (`nere_`/`uppe_medelrumstemperatur`, kl 15 → 20):
+- **Nere:** söndag 20,24 → 19,24 (lägst 19,12 kl 21), lördag 20,45 → 20,09. Sänkningen gav alltså ~−0,65 K utöver lördagens kvällsfall.
+- **Uppe:** söndag 20,64 → 19,98, lördag 20,70 → 20,33. Effekten var ~−0,3 K. Uppe har ingen egen återhämtning: den stod still på 19,8 hela natten (lördagsnatten 20,2), eftersom de flesta rummen uppe är idle över sina börvärden och väntar på värmen nerifrån.
+
+Per rum, från toppen kl 13–15 till lägsta värdet 20–22:
+- **Störst fall:** gamla kontoret −2,2 K (soligt rum som hade toppen 21,3), allrum −1,3, badrum −1,1, sovrum_olivia −1,0, tv-rum −0,95, kontor −1,2, Renées lekrum −0,8, hallen −0,8, badrum uppe −0,9.
+- **Litet fall:** sovrum_r_f −0,6 (lägst 19,1 °C, långt från 17), Emmas gamla −0,65, vardagsrum −0,5.
+- **Köket steg** till 21,7 kl 19–21 på grund av matlagning.
+- **Badrummet** nådde aldrig sitt börvärde 22 igen: det stod på 19,7–19,9 hela natten.
+
+Slutsatser:
+- **Ventilerna stängde den här gången.** Flödet föll från 14,5 till 8,8–9,8 l/min under sänkningen, eftersom rumsbörvärdena sänktes samtidigt. I 4.6 låg flödet still. Återhämtningen öppnade alla slingor inom en timme: flödet var 14,6 l/min och värmen 6,1 kW den första timmen.
+- **Lagret är ~8 kWh värme i Shellys skala** (~14 kWh i pumpens skala, ~3 kWh el) på 5,5 timmar. `avg_temp` låg då bara 0,15 K under lördagen, och det bebodda rummet stannade över 19 °C.
+- **Återhämtningen är långsam och ofullständig.** Av underskottet på 8,4 kWh kom 5,3 tillbaka 21–24 och ~0,7 under natten. Resten, ~2,4 kWh, fanns kvar som ett 0,25 K kallare hus på måndagsmorgonen, mest uppe. Det ger en grov värmekapacitet på ~10 kWh/K i Shellys skala.
+- **Ekonomin för sänkningen blev ~0 kr.** Den sparade ~2,9 kWh el till ~1,47 kr/kWh, och återhämtningen kostade ~2,8 kWh till ~1,33 kr/kWh. Netto blev det ungefär +0,5 kr, och då är husets kvarvarande värmeunderskott inte betalt. Prisskillnaden var bara ~0,15 kr/kWh. En sänkning av den här storleken flyttar ~3 kWh el, så den ger ungefär 3 kr per 1 kr/kWh i prisskillnad.
+- **Förvärmningen en solig dag var fel.** Den köpte ~1,6 kWh el extra (~1,6 kr) 08–11. Mitt på dagen värmde solen ändå rummen till börvärdet, ventilerna stängde och golvvärmen föll till 1,5 kW. `avg_temp` toppade bara 0,08 K över lördagen. Förvärmning bör bara göras när Solcast inte väntar sig nämnvärd sol, och den kräver höjda rumsbörvärden. Annars stänger termostaterna och värmen hamnar som övertemperatur i de rum som redan är öppna.
+- Automationen `sem_test_g0_golvvarme` är borttagen efter testet.
 
 ---
 
