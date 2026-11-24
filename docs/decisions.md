@@ -890,3 +890,27 @@ Husets egen grundobalans (16 nov 01:45: L1 0,23, L2 0,76, L3 0,41 kW) förklarar
 **Faser:** kompressorn på L2 bekräftad av användaren och mätt natten till 20 nov (`ivt_phase_a` 5–9 A snitt, max 14,5 A, L2 reglerad kring 15 A medan L1/L3 hade 6–10 A ledigt – underlag för alternativ C). Patronens L1/L3 inte sedd köra.
 
 **Golvvärmetest 20–21 nov:** se docs/golvvarme_styrning.md 4.6. Börvärdet 21,5 → 19 °C kl 22–01 sänkte framledningen ~4–5 K, huset föll 0,2 K, ~2 kWh värme flyttades till återhämtningen 01–03 utan nettobesparing.
+
+## 2026-11-23 – Golvvärmestyrningen (steg 7) läggs på is
+
+**Underlag:** G0-testet 22 nov (docs/golvvarme_styrning.md 4.7). En kvällssänkning (15:30–21, `seltemp` 19 och rumsbörvärden −1 K) sparar ~2,9 kWh el. Återhämtningen de följande tre timmarna kostar ~2,5 kWh och natten därefter ~0,3 kWh.
+
+**Räkning:** profilen spelades upp mot spotpriserna jan–apr 2026 (`testdata/history_jan_apr2026`, 109 dygn med ute < 8 °C). Den räknar med perfekt framförhållning, en sänkning per dygn och att den bara körs när den lönar sig. När batteriet täckte timmen (nätimport ≤ 0,3 kW) värderas elen till nattladdningens pris (snittet av de fyra billigaste timmarna det senaste dygnet / 0,9) i stället för spot.
+
+| Variant | Lönsamma dygn | Värde jan–apr |
+|---|---|---|
+| Fast 15:30–21, utan batteri | 105 | 107 kr |
+| Fast 15:30–21, med batteriet | 77 | 30 kr |
+| Bästa fönstret per dygn, utan batteri | 109 | 140 kr |
+| Bästa fönstret per dygn, med batteriet | 108 | 66 kr |
+| Bästa fönstret, minst 1 kr per tillfälle, med batteriet | 20 | 26 kr |
+
+Kvällspriset (16–21) låg minst 0,5 kr över återhämtningstimmarna (21–24) 18 dygn och minst 1 kr 2 dygn. Bästa enskilda dygn: +5,8 kr utan batteri, +1,3 kr med.
+
+**Beslut:** batteriet tar redan kvällstoppen, så golvvärmens lager är värt ~70 kr för jan–apr och grovt ~100 kr för en hel uppvärmningssäsong. Det är under gränsen 200 kr per år, och då är förluster, husets kvarvarande underskott (0,25 K kallare nästa morgon) och komforten inte medräknade. **Steg 7 byggs inte.** `heat_planner.is_preheat_profitable()` och `elpatron_avoidance_setpoints()` får ligga kvar okopplade. Frågan tas upp igen om prisskillnaden mellan kväll och natt växer (mer än ~30 dygn per vinter med minst 1 kr) eller om batteriet byts mot ett mindre.
+
+**Förvärmning:** förvärm aldrig när Solcast väntar sol. Den 22 nov köpte förvärmningen 08–11 ~1,6 kWh el extra, och solen värmde ändå rummen till börvärdet mitt på dagen.
+
+**Elpatronen:** `auxheaterstatus` visade heating två gånger 22 nov (10:19–10:37 och 20:40–21:37) med `auxheaterlevel` 0 % och 0,0–0,2 A på L1/L3. Status-flaggan räcker inte för att avgöra om patronen går. Använd nivån eller fasströmmarna.
+
+**Solcast-dämpning (HA-inställning, ingen kod):** ett berg skuggar panelerna från ~14 vintertid. Mätt 22 nov med azimut 126 (tidigare felaktigt −126, alltså sydost): 10–13 gav 0,95–1,01 av prognosen, 13–14 0,88, 14–15 0,17 och 15–16 0,14. Dämpning per timme satt 23 nov: 13 = 0,9, 14 = 0,15, 15 = 0,1, övriga 1,0. Ska tas bort när berget slutar skugga (februari–mars). Solcast-arkivet före 22 nov ~10:25 har fel azimut, och snölarmet 22 nov 09:22 var ett falsklarm av samma orsak.
