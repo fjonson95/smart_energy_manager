@@ -914,3 +914,14 @@ Kvällspriset (16–21) låg minst 0,5 kr över återhämtningstimmarna (21–24
 **Elpatronen:** `auxheaterstatus` visade heating två gånger 22 nov (10:19–10:37 och 20:40–21:37) med `auxheaterlevel` 0 % och 0,0–0,2 A på L1/L3. Status-flaggan räcker inte för att avgöra om patronen går. Använd nivån eller fasströmmarna.
 
 **Solcast-dämpning (HA-inställning, ingen kod):** ett berg skuggar panelerna från ~14 vintertid. Mätt 22 nov med azimut 126 (tidigare felaktigt −126, alltså sydost): 10–13 gav 0,95–1,01 av prognosen, 13–14 0,88, 14–15 0,17 och 15–16 0,14. Dämpning per timme satt 23 nov: 13 = 0,9, 14 = 0,15, 15 = 0,1, övriga 1,0. Ska tas bort när berget slutar skugga (februari–mars). Solcast-arkivet före 22 nov ~10:25 har fel azimut, och snölarmet 22 nov 09:22 var ett falsklarm av samma orsak.
+
+
+## 2026-11-29 – Lagerjustering i "Besparing idag" (0.9.87)
+
+**Underlag:** 11–28 nov gav "Besparing idag" 342 kr på 18 dygn, men dygnen svängde mellan −31 och +84 kr. Minusdygnen slutade med laddat batteri och följdes av ett plusdygn: 13/14 nov −18/+34, 15/16 nov −29/+29, 22/23 nov −31/+40. 29 nov visade −65 kr kl 11:34 efter att batteriet laddats 8 → 93 % (29 kWh à 2,2–2,3 kr). Summan över perioden var rätt eftersom SOC var 8 % både 10 nov 23:00 och 28 nov 24:00; det var dygnsfördelningen som var fel.
+
+**Beslut:** lagret värderas till kostnad med batterikostnadsackumulatorn (nät till köppris, sol till säljpris – samma priser som referensen i trackern), och dygnets förändring läggs till kassaflödet. Nätladdning och lagrad sol blir då ≈ 0 kr samma dygn, och marginalen syns dygnet energin används.
+
+**Förkastat:** värdering till DP-planens marginalvärde V. Det värderar lagret framåt (vad det kan bli värt), svänger med prisprognosen och skulle bokföra vinst innan den har uppstått. Backtestens värdering (periodens snittköp × √η) kräver hela periodens priser och går inte att använda löpande.
+
+**Kända avvikelser:** ackumulatorn nollställs när SOC ≤ min-SOC + 5; resten (≈ 5 % av batteriet) skrivs då av som kostnad det dygnet och kommer tillbaka när den laddas ur. Manuell nollställning via tjänsten ger ett hopp samma dygn. Tracker och ackumulator delar upp sol/nät olika när batteriet laddar samtidigt som huset importerar (ackumulatorn: överskott = sol − huslast), så ett laddningsdygn hamnar nära men inte exakt på noll. Historik före 0.9.87 räknas inte om.

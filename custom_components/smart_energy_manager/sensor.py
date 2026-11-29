@@ -408,9 +408,9 @@ class SmartEnergyLegionellaNextDueSensor(_BaseEnergySensor):
 
 
 class DailySavingsSensor(_BaseEnergySensor):
-    """Dagens besparing (SEK) mot samma hus utan batteri, nollställs vid
-    midnatt. Komponenterna och de senaste 30 dygnen ligger som attribut;
-    beräkningen finns i savings_tracker.py."""
+    """Dagens besparing (SEK) mot samma hus utan batteri, lagerjusterad,
+    nollställs vid midnatt. Komponenterna och de senaste 30 dygnen ligger
+    som attribut; beräkningen finns i savings_tracker.py."""
     _attr_unique_id = "sem_daily_savings"
     _attr_translation_key = "daily_savings"
     _attr_native_unit_of_measurement = "SEK"
@@ -827,6 +827,7 @@ class BatteryAccumulatedCostSensor(_BaseEnergySensor, RestoreEntity):
         energy = self._energy_in_battery_kwh()
         avg = self._cost_sek / energy if energy > 0.01 else 0.0
         self.coordinator._battery_avg_cost_sek_kwh = avg
+        self.coordinator._battery_stock_cost_sek = self._cost_sek
 
         super()._handle_coordinator_update()
 

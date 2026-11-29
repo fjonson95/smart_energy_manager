@@ -4,6 +4,14 @@ Alla nämnvärda ändringar i Smart Energy Manager. Se [README.sv.md](README.sv.
 
 Backtestsiffror är besparing mot ett hus utan batteri. Från 0.9.81 är de lagerjusterade (energin kvar i batteriet räknas med): sommar = `testdata/history`, vinter = jan–apr 2026, "utan facit" = 27 okt–10 nov och 10–14 nov med riktiga Solcast-prognoser.
 
+## 0.9.87 – 2026-11-29 – Lagerjusterad "Besparing idag"
+
+**Ändrat**
+- "Besparing idag" värderar energin som ligger kvar i batteriet till vad den kostade (nät till köppris, sol till säljpris, från batterikostnadssensorn) och lägger till dygnets förändring. En natts nätladdning hamnar nu nära noll samma dygn i stället för en stor förlust, och dygnet efter visar bara marginalen. 29 nov visade −65 kr för 29 kWh laddade à 2,25 kr/kWh.
+- Nya attribut `realized_savings_sek` (bara kassaflödet) och `inventory_change_sek`. Dygn sparade före 0.9.87 räknas inte om, och installationsdygnet räknar lagret från installationen.
+
+**Verifierat:** pytest 96 · backtest oförändrad (sommar 212,95 · vinter 1 357,69 kr)
+
 ## 0.9.86 – 2026-11-21 – Städning
 
 **Rättat**

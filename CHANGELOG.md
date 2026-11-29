@@ -4,6 +4,14 @@ All notable changes to Smart Energy Manager. See [README.md](README.md) for the 
 
 Backtest figures are savings against a house without a battery. From 0.9.81 they are inventory-adjusted (energy left in the battery counts): summer = `testdata/history`, winter = Jan–Apr 2026, "without hindsight" = 27 Oct–10 Nov and 10–14 Nov with real Solcast forecasts.
 
+## 0.9.87 – 2026-11-29 – Inventory-adjusted "Savings Today"
+
+**Changed**
+- "Savings Today" values the energy left in the battery at what it cost (grid at buy price, solar at sell price, from the battery cost sensor) and adds the day's change. A night of grid charging is now close to zero that day instead of a large loss, and the next day shows only the margin. 29 Nov showed −65 kr for 29 kWh charged at 2.25 kr/kWh.
+- New attributes `realized_savings_sek` (cash flow only) and `inventory_change_sek`. Days stored before 0.9.87 are not recalculated, and the day of installation counts the inventory from the moment of installation.
+
+**Verified:** pytest 96 · backtest unchanged (summer 212.95 · winter 1 357.69 kr)
+
 ## 0.9.86 – 2026-11-21 – Cleanup
 
 **Fixed**

@@ -5,6 +5,12 @@ batteriets laddning/urladdning, dvs. ref_nät = nät − batterieffekt
 (batterieffekt positiv = laddning). Allt annat (sol, last, EV, varmvatten)
 är detsamma i båda leden, så skillnaden är batteristyrningens värde till
 de köp-/säljpriser som gällde just då.
+
+Lagerjustering: energi som ligger kvar i batteriet vid midnatt är betald men
+ännu inte använd. Utan justering syns en nattladdning som förlust samma dygn
+och hela vinsten dygnet efter. Lagret värderas därför till vad det kostade
+(batterikostnadsackumulatorn: nät till köppris, sol till säljpris – samma
+priser som referensen) och dygnets förändring läggs till besparingen.
 """
 from __future__ import annotations
 
@@ -23,14 +29,27 @@ _FIELDS = (
 )
 
 
-def _empty_day(date: str) -> dict:
-    return {"date": date, **{f: 0.0 for f in _FIELDS}}
+def _empty_day(date: str, stock_start_sek: Optional[float] = None) -> dict:
+    return {"date": date, **{f: 0.0 for f in _FIELDS},
+            "stock_start_sek": stock_start_sek, "stock_end_sek": stock_start_sek}
 
 
-def day_savings_sek(day: dict) -> float:
+def realized_savings_sek(day: dict) -> float:
     ref = day["ref_import_cost_sek"] - day["ref_export_revenue_sek"]
     actual = day["import_cost_sek"] - day["export_revenue_sek"]
     return ref - actual
+
+
+def inventory_change_sek(day: dict) -> float:
+    # Dygn sparade före lagerjusteringen saknar fälten och räknas som förut.
+    start, end = day.get("stock_start_sek"), day.get("stock_end_sek")
+    if start is None or end is None:
+        return 0.0
+    return end - start
+
+
+def day_savings_sek(day: dict) -> float:
+    return realized_savings_sek(day) + inventory_change_sek(day)
 
 
 class DailySavingsTracker:
@@ -39,8 +58,10 @@ class DailySavingsTracker:
         self.history: list[dict] = []
         self._last_update: Optional[datetime] = None
 
-    def update(self, now: datetime, grid_w: float, battery_w: float, buy_sek: float, sell_sek: float) -> bool:
-        """Integrerar en avläsning. grid_w > 0 = import. Returnerar True när
+    def update(self, now: datetime, grid_w: float, battery_w: float, buy_sek: float, sell_sek: float,
+               stock_sek: Optional[float] = None) -> bool:
+        """Integrerar en avläsning. grid_w > 0 = import. stock_sek är vad
+        energin i batteriet kostade (None = okänt ännu). Returnerar True när
         ett dygn har avslutats och lagts i historiken."""
         # Tidsstämpelns egen zon (dt_util.now() = HA:s tidszon), inte värdens.
         date = (now if now.tzinfo else now.astimezone()).date().isoformat()
@@ -50,9 +71,16 @@ class DailySavingsTracker:
         elif self.today["date"] != date:
             self.history.append(self._rounded(self.today))
             self.history = self.history[-HISTORY_DAYS:]
-            self.today = _empty_day(date)
+            # Nya dygnet börjar med gårdagens slutlager så att inget faller
+            # mellan dygnen.
+            self.today = _empty_day(date, self.today.get("stock_end_sek"))
             rolled = True
             self._last_update = None
+
+        if stock_sek is not None:
+            if self.today.get("stock_start_sek") is None:
+                self.today["stock_start_sek"] = stock_sek
+            self.today["stock_end_sek"] = stock_sek
 
         if self._last_update is not None:
             dt_s = (now - self._last_update).total_seconds()
@@ -84,8 +112,16 @@ class DailySavingsTracker:
 
     @staticmethod
     def _rounded(day: dict) -> dict:
-        out = {"date": day["date"], "savings_sek": round(day_savings_sek(day), 2)}
+        out = {
+            "date": day["date"],
+            "savings_sek": round(day_savings_sek(day), 2),
+            "realized_savings_sek": round(realized_savings_sek(day), 2),
+            "inventory_change_sek": round(inventory_change_sek(day), 2),
+        }
         out.update({f: round(day[f], 3) for f in _FIELDS})
+        for f in ("stock_start_sek", "stock_end_sek"):
+            v = day.get(f)
+            out[f] = round(v, 2) if v is not None else None
         return out
 
     def today_summary(self) -> Optional[dict]:

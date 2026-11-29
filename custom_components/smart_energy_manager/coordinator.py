@@ -203,6 +203,9 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
         # Registreras av BatteryAccumulatedCostSensor för att möjliggöra reset via service
         self._battery_cost_reset_cb = None
         self._battery_avg_cost_sek_kwh: float = 0.0
+        # Skrivs av BatteryAccumulatedCostSensor; None tills sensorn har återställt
+        # sitt värde, så att "Besparing idag" inte bokför en falsk lagerökning.
+        self._battery_stock_cost_sek: Optional[float] = None
 
         # Cache för officiell Nordpool-integration (uppdateras max en gång per dag)
         self._official_nordpool_cache: dict = {}
@@ -706,7 +709,7 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
             if st is None or st.state in ("unavailable", "unknown"):
                 self._savings.pause()
                 return
-        rolled = self._savings.update(now, grid_w, battery_w, buy, sell)
+        rolled = self._savings.update(now, grid_w, battery_w, buy, sell, self._battery_stock_cost_sek)
         if rolled or self._savings_last_save is None or now - self._savings_last_save >= timedelta(minutes=15):
             self._savings_last_save = now
             self.hass.async_create_task(self._save_savings_store())

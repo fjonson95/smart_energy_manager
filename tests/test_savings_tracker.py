@@ -2,7 +2,12 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from custom_components.smart_energy_manager.savings_tracker import DailySavingsTracker, day_savings_sek
+from custom_components.smart_energy_manager.savings_tracker import (
+    DailySavingsTracker,
+    day_savings_sek,
+    inventory_change_sek,
+    realized_savings_sek,
+)
 
 TZ = timezone(timedelta(hours=2))
 START = datetime(2026, 10, 24, 18, 0, tzinfo=TZ)
@@ -69,6 +74,62 @@ def test_day_rollover_moves_today_to_history():
     assert tr.today["date"] == "2026-10-25"
     assert tr.history[-1]["date"] == "2026-10-24"
     assert tr.history[-1]["savings_sek"] == pytest.approx(0.1, abs=0.01)
+
+
+def test_grid_charge_into_stock_is_neutral_same_day():
+    tr = DailySavingsTracker()
+    # 3 kWh från nätet à 1 kr; ackumulatorn bokför samma 3 kr som lager.
+    t = START
+    for i in range(121):
+        tr.update(t, grid_w=3000.0, battery_w=3000.0, buy_sek=1.0, sell_sek=0.3, stock_sek=3.0 * i / 120)
+        t += timedelta(seconds=30)
+    assert realized_savings_sek(tr.today) == pytest.approx(-3.0)
+    assert inventory_change_sek(tr.today) == pytest.approx(3.0)
+    assert day_savings_sek(tr.today) == pytest.approx(0.0)
+
+
+def test_discharge_next_day_books_margin_only():
+    tr = DailySavingsTracker()
+    late = START.replace(hour=23, minute=59, second=0)
+    tr.update(late, grid_w=0.0, battery_w=0.0, buy_sek=1.0, sell_sek=0.3, stock_sek=3.0)
+    t = START.replace(hour=23, minute=59, second=59) + timedelta(seconds=2)
+    # Dygnet efter: 2 kWh à 2 kr täcker huset, lagret skrivs ner 3 → 1 kr.
+    for i in range(121):
+        tr.update(t, grid_w=0.0, battery_w=-2000.0, buy_sek=2.0, sell_sek=0.5, stock_sek=3.0 - 2.0 * i / 120)
+        t += timedelta(seconds=30)
+    assert tr.today["stock_start_sek"] == pytest.approx(3.0)
+    assert realized_savings_sek(tr.today) == pytest.approx(4.0)
+    assert day_savings_sek(tr.today) == pytest.approx(2.0)
+
+
+def test_storing_solar_is_neutral_with_stock():
+    tr = DailySavingsTracker()
+    t = START
+    for i in range(121):
+        tr.update(t, grid_w=0.0, battery_w=2000.0, buy_sek=1.5, sell_sek=0.4, stock_sek=0.8 * i / 120)
+        t += timedelta(seconds=30)
+    assert day_savings_sek(tr.today) == pytest.approx(0.0)
+
+
+def test_unknown_stock_gives_no_adjustment_until_known():
+    tr = DailySavingsTracker()
+    tr.update(START, grid_w=0.0, battery_w=0.0, buy_sek=1.0, sell_sek=0.3)
+    assert inventory_change_sek(tr.today) == 0.0
+    tr.update(START + timedelta(seconds=30), grid_w=0.0, battery_w=0.0, buy_sek=1.0, sell_sek=0.3, stock_sek=5.0)
+    assert tr.today["stock_start_sek"] == 5.0
+    assert inventory_change_sek(tr.today) == 0.0
+
+
+def test_old_history_without_stock_fields_counts_as_before():
+    day = {"date": "2026-11-20", "import_kwh": 0.0, "export_kwh": 0.0, "import_cost_sek": 1.0,
+           "export_revenue_sek": 0.0, "ref_import_kwh": 0.0, "ref_export_kwh": 0.0,
+           "ref_import_cost_sek": 3.0, "ref_export_revenue_sek": 0.0,
+           "battery_charge_kwh": 0.0, "battery_discharge_kwh": 0.0}
+    assert day_savings_sek(day) == pytest.approx(2.0)
+    tr = DailySavingsTracker()
+    tr.load({"today": dict(day), "history": []})
+    tr.update(START, grid_w=0.0, battery_w=0.0, buy_sek=1.0, sell_sek=0.3, stock_sek=4.0)
+    assert tr.today["stock_start_sek"] == 4.0
 
 
 def test_store_roundtrip():
