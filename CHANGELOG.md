@@ -4,6 +4,19 @@ All notable changes to Smart Energy Manager. See [README.md](README.md) for the 
 
 Backtest figures are savings against a house without a battery. From 0.9.81 they are inventory-adjusted (energy left in the battery counts): summer = `testdata/history`, winter = Jan–Apr 2026, "without hindsight" = 27 Oct–10 Nov and 10–14 Nov with real Solcast forecasts.
 
+## 0.9.88 – 2026-11-29 – Phase C1: dead code removed
+
+**Changed**
+- The plan card's "Sun takeover" time comes straight from Solcast (first quarter where p10 covers yesterday's average load). It was previously blended 60/40 with the last 14 days' observed takeover times.
+
+**Removed**
+- The daily observation of when solar surplus starts, the weekly pre-takeover deficit log and their two storage files (`smart_energy_manager_solar_takeover`, `smart_energy_manager_export_margin_weekly`, deleted at startup). The plan never read them. The history export no longer writes `solar_takeover.csv` or `export_margin_weekly.csv`.
+
+**Cleaned up**
+- Three functions that were never called: `ControlDecision.ev_decisions`, `PriceSlot.net_buy_sek` and `PriceSchedule.is_best_opportunity_now`.
+
+**Verified:** pytest 96 · backtest unchanged (summer 212.95 · winter 1 357.69 kr)
+
 ## 0.9.87 – 2026-11-29 – Inventory-adjusted "Savings Today"
 
 **Changed**

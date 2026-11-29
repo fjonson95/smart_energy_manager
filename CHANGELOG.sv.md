@@ -4,6 +4,19 @@ Alla nämnvärda ändringar i Smart Energy Manager. Se [README.sv.md](README.sv.
 
 Backtestsiffror är besparing mot ett hus utan batteri. Från 0.9.81 är de lagerjusterade (energin kvar i batteriet räknas med): sommar = `testdata/history`, vinter = jan–apr 2026, "utan facit" = 27 okt–10 nov och 10–14 nov med riktiga Solcast-prognoser.
 
+## 0.9.88 – 2026-11-29 – Fas C1: död kod borttagen
+
+**Ändrat**
+- Planeringskortets "Sol-takeover" kommer direkt från Solcast (första kvarten där p10 täcker gårdagens snittlast). Tidigare blandades den 60/40 med de senaste 14 dagarnas observerade tider.
+
+**Borttaget**
+- Den dagliga observationen av när solöverskottet börjar, veckologgen över underskottet före övertagandet och deras två sparfiler (`smart_energy_manager_solar_takeover`, `smart_energy_manager_export_margin_weekly`, raderas vid start). Planen läste dem aldrig. Historikexporten skriver inte längre `solar_takeover.csv` eller `export_margin_weekly.csv`.
+
+**Städat**
+- Tre funktioner som aldrig anropades: `ControlDecision.ev_decisions`, `PriceSlot.net_buy_sek` och `PriceSchedule.is_best_opportunity_now`.
+
+**Verifierat:** pytest 96 · backtest oförändrad (sommar 212,95 · vinter 1 357,69 kr)
+
 ## 0.9.87 – 2026-11-29 – Lagerjusterad "Besparing idag"
 
 **Ändrat**

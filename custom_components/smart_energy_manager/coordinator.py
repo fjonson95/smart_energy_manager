@@ -210,13 +210,6 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
         # Cache för officiell Nordpool-integration (uppdateras max en gång per dag)
         self._official_nordpool_cache: dict = {}
 
-        # Observerad solar-takeover: när solöverskottet hållit sig > 0 i ≥15 min
-        # Sparas i HA Store så att värdet överlever omstarter.
-        self._takeover_store = Store(hass, 1, f"{DOMAIN}_solar_takeover")
-        self._observed_takeover_minutes: list[float] = []   # senaste 14 obs (min fr midnatt)
-        self._surplus_positive_since: Optional[datetime] = None
-        self._takeover_observed_today: bool = False
-
         # Varning om batteriets egna driftläge inte står på "manual" – då är
         # alla börvärden SEM skriver verkningslösa utan att något syns.
         self._battery_mode_warning_active: bool = False
@@ -319,20 +312,6 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
         self._aux_heat_energy_today_kwh: float = 0.0
         self._heating_backup_last_update: Optional[datetime] = None
 
-        # Veckovis uppföljning av exportgolvets pretakeover-marginal: mäter
-        # det verkliga underskottet de sista 30 min innan ett riktigt
-        # sol-övertagande bekräftas, rullas upp per ISO-vecka. Grundar en
-        # framtida omvärdering av `_reserved_kwh`s platta 2 kWh-buffert i
-        # energy_planner.py (som INTE är tidsvarierande mot
-        # solar_takeover_dt, till skillnad mot hotfix-grenens 1 kWh-marginal
-        # för samma scenario) mot riktiga utfall istället för en gissning.
-        self._pretakeover_deficit_samples: list[tuple[datetime, float, float]] = []  # (ts, house_load_w, solar_w)
-        self._export_margin_store = Store(hass, 1, f"{DOMAIN}_export_margin_weekly")
-        self._export_margin_weekly_history: list[dict] = []  # [{week, max_deficit_kwh, days_observed}]
-        self._export_margin_current_week: str = ""
-        self._export_margin_week_max_kwh: float = 0.0
-        self._export_margin_week_days: int = 0
-
     def _init_active_cars(self) -> None:
         """Initiera bilval för alla laddare."""
         chargers = self._get_charger_configs()
@@ -353,7 +332,7 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
 
     async def async_config_entry_first_refresh(self):
         await self._legionella.async_load()
-        await self._load_takeover_store()
+        await self._remove_retired_stores()
         await self._load_pv_ratio_store()
         await self._load_daily_consumption_store()
         await self._load_hourly_shape_store()
@@ -361,9 +340,17 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
         await self._load_solcast_archive_store()
         await self._load_savings_store()
         await self._load_heating_backup_store()
-        await self._load_export_margin_store()
         await self._load_snow_store()
         await super().async_config_entry_first_refresh()
+
+    async def _remove_retired_stores(self) -> None:
+        # Soltidsobservationen och pretakeover-marginalen togs bort i 0.9.88;
+        # planen läste aldrig dem. Filerna i .storage städas bort här.
+        for key in ("solar_takeover", "export_margin_weekly"):
+            try:
+                await Store(self.hass, 1, f"{DOMAIN}_{key}").async_remove()
+            except Exception as err:
+                _LOGGER.debug("Kunde inte ta bort gammal store %s: %s", key, err)
 
     async def _load_snow_store(self) -> None:
         data = await self._snow_store.async_load()
@@ -535,22 +522,6 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
             "date": self._heating_backup_date,
             "aux_heat_energy_kwh_in_progress": self._aux_heat_energy_today_kwh,
             "aux_heat_on_seconds_in_progress": self._aux_heat_on_seconds_today,
-        })
-
-    async def _load_export_margin_store(self) -> None:
-        data = await self._export_margin_store.async_load()
-        if isinstance(data, dict):
-            self._export_margin_weekly_history = data.get("history", [])
-            self._export_margin_current_week = data.get("week", "")
-            self._export_margin_week_max_kwh = float(data.get("week_max_kwh_in_progress", 0.0))
-            self._export_margin_week_days = int(data.get("week_days_in_progress", 0))
-
-    async def _save_export_margin_store(self) -> None:
-        await self._export_margin_store.async_save({
-            "history": self._export_margin_weekly_history,
-            "week": self._export_margin_current_week,
-            "week_max_kwh_in_progress": self._export_margin_week_max_kwh,
-            "week_days_in_progress": self._export_margin_week_days,
         })
 
     async def _load_hourly_shape_store(self) -> None:
@@ -803,64 +774,6 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
         if total > 0:
             result = [v / total if v is not None else None for v in result]
         return result
-
-    async def _load_takeover_store(self) -> None:
-        data = await self._takeover_store.async_load()
-        if isinstance(data, dict):
-            obs = data.get("observations", [])
-            self._observed_takeover_minutes = [float(v) for v in obs if isinstance(v, (int, float))]
-            last_date = data.get("last_obs_date", "")
-            if last_date == dt_util.now().strftime("%Y-%m-%d"):
-                self._takeover_observed_today = True
-        elif isinstance(data, list):
-            self._observed_takeover_minutes = [float(v) for v in data if isinstance(v, (int, float))]
-
-    async def _save_takeover_store(self) -> None:
-        await self._takeover_store.async_save({
-            "observations": self._observed_takeover_minutes,
-            "last_obs_date": dt_util.now().strftime("%Y-%m-%d"),
-        })
-
-    def _weighted_observed_minutes(self) -> Optional[float]:
-        obs = self._observed_takeover_minutes
-        if not obs:
-            return None
-        weights = list(range(1, len(obs) + 1))
-        return sum(w * m for w, m in zip(weights, obs)) / sum(weights)
-
-    def _blend_takeover_dt(
-        self,
-        solcast_dt: Optional[datetime],
-        now_utc: datetime,
-    ) -> Optional[datetime]:
-        """Viktad blend 60% Solcast + 40% historisk observation (minuter fr midnatt)."""
-        obs_min = self._weighted_observed_minutes()
-
-        if solcast_dt is None and obs_min is None:
-            return None
-
-        # Konvertera Solcast till minuter från midnatt lokal tid
-        if solcast_dt is not None:
-            local = solcast_dt.astimezone()
-            midnight = local.replace(hour=0, minute=0, second=0, microsecond=0)
-            solcast_min = (local - midnight).total_seconds() / 60.0
-        else:
-            solcast_min = None
-
-        if solcast_min is not None and obs_min is not None:
-            blended_min = 0.6 * solcast_min + 0.4 * obs_min
-        elif solcast_min is not None:
-            blended_min = solcast_min
-        else:
-            blended_min = obs_min
-
-        # Bygg datetime för imorgon (om blended_min är i det förflutna idag) eller idag
-        local_now = dt_util.now()
-        midnight_today = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
-        candidate = midnight_today + timedelta(minutes=blended_min)
-        if candidate <= local_now:
-            candidate += timedelta(days=1)
-        return candidate
 
     def _build_controller(self) -> EnergyController:
         c = self._config
@@ -1185,9 +1098,7 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
 
     async def async_export_history(self, directory: Optional[str] = None) -> str:
         """Exportera de interna historik-stores (produktionskvot, dagsförbrukning,
-        lastprofil, sol-takeover-observationer, elpatron-/eltillskotts-
-        baslinje, veckovis pretakeover-exportmarginal) till CSV via
-        service-anrop.
+        lastprofil, elpatron-/eltillskottsbaslinje) till CSV via service-anrop.
 
         Default-katalogen ligger under www/ så filerna blir nedladdningsbara via
         /local/smart_energy_manager_export/ utan extra konfiguration.
@@ -1216,23 +1127,11 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
                     hours = row.get("hours") or [None] * 24
                     w.writerow([row.get("date"), *hours])
 
-            with open(os.path.join(target_dir, "solar_takeover.csv"), "w", newline="", encoding="utf-8") as f:
-                w = csv.writer(f)
-                w.writerow(["observed_minutes_of_day"])
-                for v in self._observed_takeover_minutes:
-                    w.writerow([v])
-
             with open(os.path.join(target_dir, "heating_backup.csv"), "w", newline="", encoding="utf-8") as f:
                 w = csv.writer(f)
                 w.writerow(["date", "aux_heat_on_hours", "aux_heat_energy_kwh"])
                 for row in self._heating_backup_history:
                     w.writerow([row.get("date"), row.get("aux_heat_on_hours"), row.get("aux_heat_energy_kwh")])
-
-            with open(os.path.join(target_dir, "export_margin_weekly.csv"), "w", newline="", encoding="utf-8") as f:
-                w = csv.writer(f)
-                w.writerow(["week", "max_pretakeover_deficit_kwh", "days_observed"])
-                for row in self._export_margin_weekly_history:
-                    w.writerow([row.get("week"), row.get("max_deficit_kwh"), row.get("days_observed")])
 
         await self.hass.async_add_executor_job(_write)
         _LOGGER.info("Historik exporterad till %s", target_dir)
@@ -1466,105 +1365,6 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
                 # Solcast inaktuell – återanvänd senast kända takeover-tid
                 solar_takeover_dt = self._saved_solar_takeover_dt
                 _LOGGER.debug("solar_takeover_dt: Solcast inaktuell, återanvänder sparat värde %s", solar_takeover_dt)
-
-            # Rullande buffert (senaste 90 min) av (tid, huslast, sol) - underlag
-            # för pretakeover-marginalens veckouppföljning nedan. Byggs varje
-            # cykel oavsett om en takeover observeras just nu eller ej.
-            _local_now = dt_util.now()
-            self._pretakeover_deficit_samples.append((_local_now, house_load_w, solar_w))
-            _pretakeover_cutoff = _local_now - timedelta(minutes=90)
-            self._pretakeover_deficit_samples = [
-                s for s in self._pretakeover_deficit_samples if s[0] >= _pretakeover_cutoff
-            ]
-
-            # Observera när solöverskott > 0 i ≥15 min – bygger historisk takeover-tid.
-            # Nollställ vid midnatt (nytt dygn).
-            _today_str = _local_now.strftime("%Y-%m-%d")
-            if not hasattr(self, "_takeover_obs_date"):
-                self._takeover_obs_date = _today_str
-            if _today_str != self._takeover_obs_date:
-                self._surplus_positive_since = None
-                self._takeover_observed_today = False
-                self._takeover_obs_date = _today_str
-                if hasattr(self, "_had_negative_surplus_today"):
-                    del self._had_negative_surplus_today
-
-            if not self._takeover_observed_today:
-                net_surplus = solar_w - house_load_w
-                if net_surplus > 0:
-                    if self._surplus_positive_since is None:
-                        # Om surplus redan är positivt vid första cykeln efter uppstart
-                        # (ingen tidigare negativ cykel sedd) vet vi inte när det startade –
-                        # skippa dagens observation för att undvika felaktig tid.
-                        if not hasattr(self, "_had_negative_surplus_today"):
-                            self._takeover_observed_today = True
-                            _LOGGER.debug(
-                                "solar_takeover obs: surplus positiv vid uppstart – skippar dagens observation"
-                            )
-                        else:
-                            self._surplus_positive_since = _local_now
-                    elif (_local_now - self._surplus_positive_since).total_seconds() >= 900:
-                        # 15 min sammanhängande surplus – spara starttiden
-                        midnight = _local_now.replace(hour=0, minute=0, second=0, microsecond=0)
-                        obs_min = (self._surplus_positive_since - midnight).total_seconds() / 60.0
-                        self._observed_takeover_minutes.append(obs_min)
-                        if len(self._observed_takeover_minutes) > 14:
-                            self._observed_takeover_minutes = self._observed_takeover_minutes[-14:]
-                        self._takeover_observed_today = True
-                        _LOGGER.info(
-                            "Observerad solar takeover: %.0f min fr midnatt (kl %s)",
-                            obs_min, self._surplus_positive_since.strftime("%H:%M"),
-                        )
-                        await self._save_takeover_store()
-
-                        # Pretakeover-marginalens veckouppföljning: mät verkligt
-                        # underskott (huslast minus sol) de 30 minuterna precis
-                        # innan den bekräftade takeover-starten - samma storhet
-                        # den platta 2 kWh-bufferten i _reserved_kwh
-                        # (energy_planner.py, ej tidsvarierande mot
-                        # solar_takeover_dt) behöver täcka. Trapetsintegration
-                        # över den redan byggda 90-minutersbufferten.
-                        _window_start = self._surplus_positive_since - timedelta(minutes=30)
-                        _relevant = [
-                            s for s in self._pretakeover_deficit_samples
-                            if _window_start <= s[0] <= self._surplus_positive_since
-                        ]
-                        _deficit_kwh = 0.0
-                        for i in range(1, len(_relevant)):
-                            ts0, l0, s0 = _relevant[i - 1]
-                            ts1, l1, s1 = _relevant[i]
-                            _dt_h = (ts1 - ts0).total_seconds() / 3600.0
-                            if 0.0 < _dt_h < 0.5:
-                                _avg_deficit_w = max(0.0, ((l0 - s0) + (l1 - s1)) / 2.0)
-                                _deficit_kwh += _avg_deficit_w / 1000.0 * _dt_h
-
-                        _iso_year, _iso_week, _ = _local_now.isocalendar()
-                        _week_key = f"{_iso_year}-W{_iso_week:02d}"
-                        if _week_key != self._export_margin_current_week:
-                            if self._export_margin_current_week:
-                                self._export_margin_weekly_history.append({
-                                    "week": self._export_margin_current_week,
-                                    "max_deficit_kwh": round(self._export_margin_week_max_kwh, 3),
-                                    "days_observed": self._export_margin_week_days,
-                                })
-                                self._export_margin_weekly_history = self._export_margin_weekly_history[-26:]
-                            self._export_margin_current_week = _week_key
-                            self._export_margin_week_max_kwh = 0.0
-                            self._export_margin_week_days = 0
-
-                        self._export_margin_week_max_kwh = max(self._export_margin_week_max_kwh, _deficit_kwh)
-                        self._export_margin_week_days += 1
-                        self.hass.async_create_task(self._save_export_margin_store())
-                        _LOGGER.info(
-                            "Pretakeover-underskott (vecka %s): %.2f kWh (flat buffert i golvet: ~2 kWh)",
-                            _week_key, _deficit_kwh,
-                        )
-                else:
-                    self._surplus_positive_since = None
-                    self._had_negative_surplus_today = True
-
-            # Viktad blend: 60% Solcast-prognos + 40% historisk observation
-            solar_takeover_dt = self._blend_takeover_dt(solar_takeover_dt, _now_for_takeover)
             if solar_takeover_dt is None and (sun_rising := self._get_sun_datetime("next_rising")):
                 solar_takeover_dt = sun_rising + timedelta(hours=3)
                 _LOGGER.debug("solar_takeover_dt: fallback soluppgång+3h → %s", solar_takeover_dt)

@@ -925,3 +925,9 @@ Kvällspriset (16–21) låg minst 0,5 kr över återhämtningstimmarna (21–24
 **Förkastat:** värdering till DP-planens marginalvärde V. Det värderar lagret framåt (vad det kan bli värt), svänger med prisprognosen och skulle bokföra vinst innan den har uppstått. Backtestens värdering (periodens snittköp × √η) kräver hela periodens priser och går inte att använda löpande.
 
 **Kända avvikelser:** ackumulatorn nollställs när SOC ≤ min-SOC + 5; resten (≈ 5 % av batteriet) skrivs då av som kostnad det dygnet och kommer tillbaka när den laddas ur. Manuell nollställning via tjänsten ger ett hopp samma dygn. Tracker och ackumulator delar upp sol/nät olika när batteriet laddar samtidigt som huset importerar (ackumulatorn: överskott = sol − huslast), så ett laddningsdygn hamnar nära men inte exakt på noll. Historik före 0.9.87 räknas inte om.
+
+## 2026-11-29 – Fas C1: soltidsobservationen och pretakeover-marginalen bort (0.9.88)
+
+**Underlag:** HANDOFF 5.2 – "if the DP reserve uses the measured pre-takeover deficit, keep the tracker and feed it; else delete both Stores". DP-planeraren tar `solar_takeover_dt` som argument men lägger den bara i `DayPlan` (dp_planner.py), och reserven räknas ur lastprognosen. Observationen (överskott > 0 i ≥ 15 min, senaste 14 dagar), 60/40-blandningen med Solcast och veckologgen över underskottet 30 min före övertagandet (~150 rader, två Stores) lästes alltså bara av planeringskortets text "Sol-takeover ~kl".
+
+**Beslut:** observation, blandning och veckologg tas bort, Store-filerna raderas vid start. Solcast-beräkningen (första framtida slot där p10 ≥ gårdagens snittlast, fallback soluppgång + 3 h) behålls för kortet. Blandningen kunde dessutom flytta en morgondagstid till idag, eftersom den räknade om till minuter från midnatt och bara rullade fram ett dygn när tiden redan passerat. Samtidigt borttaget: `ControlDecision.ev_decisions`, `PriceSlot.net_buy_sek`, `PriceSchedule.is_best_opportunity_now` (inga anrop i repot).

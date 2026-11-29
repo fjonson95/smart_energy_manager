@@ -332,11 +332,6 @@ class ControlDecision:
     def any_ev_enabled(self) -> bool:
         return any(d.enable for d in self.charger_decisions)
 
-    # Bakåtkompatibilitet med sensor.py som läser ev_decisions
-    @property
-    def ev_decisions(self):
-        return self.charger_decisions
-
 
 class EnergyController:
     """

@@ -86,12 +86,8 @@ docs/decisions.md       # Daterade beslut och flyttade incidentberättelser (P01
 ### Snötäckta paneler
 `solar_snow.update_snow_state()` räknar panelerna som täckta när dagens produktion (`actual_solar_daily_entity`) är under 30 % av Solcasts prognos hittills (minst 1 kWh prognos) och det är ≤ 0 °C; fri igen när senaste timmen ger ≥ 50 % av prognosen (minst 0,3 kWh). Fri samma dag (`cleared_on`) kan bara täckas igen av senaste timmen (< 30 % i minusgrader), inte av dagskvoten. `solar_factors()` för täckningen framåt med SMHI:s dygnsprognos (fri vid dygnsmax ≥ 1,5 °C, ny snö inom −5…+5 °C täcker, `NEW_SNOW_RATIO` 0,15) och ger `{datum: kvot}` som DP multiplicerar Solcasts sol med. Tillståndet sparas i `.storage/smart_energy_manager_snow` så att nattens planering minns dagens mätning. Backtesten matar inga faktorer.
 
-### Observerad solar takeover – Store-format
-`coordinator._takeover_store` (`{DOMAIN}_solar_takeover`) sparar:
-```json
-{"observations": [480.0, 481.5, ...], "last_obs_date": "2026-08-14"}
-```
-Vid uppstart återställs `_takeover_observed_today = True` om `last_obs_date` är idag – förhindrar dubbel-observation vid omstart. Bakåtkompatibelt med gammalt listformat (utan datum).
+### Soltidpunkt (solar takeover)
+`solar_takeover_dt` = första framtida Solcast-slot där p10 täcker gårdagens snittlast (fallback soluppgång + 3 h). Planen använder den inte; den följer med i `DayPlan` bara för planeringskortets "Sol-takeover". Observationen av verklig takeover, 60/40-blandningen och pretakeover-marginalen med sina två Stores togs bort i 0.9.88 (`_remove_retired_stores()` raderar filerna).
 
 ### Legionella – rörligt intervall (5–9 dagar), billigaste fönstret
 `LegionellaManager.should_run_now()` jämför *datum*: från `min`-dagen (standard 5) är det dags, och senast slutet av `max`-dagen (standard 9) körs det bästa kända fönstret oavsett pris. Mellan dem väljs billigaste körfönstret (körtid × **effektivt pris**) bland kvartarna i Nordpools kända prisdata, dygnets alla timmar. Effektivt pris = solöverskott (p10 minus husets last, mot 6 kW patron) värderat till säljpris, resten till köppris. Före max-dagen körs bara om bästa fönstret är ≤ 90 % av snittet i det kända; dagar bortom prishorisonten ses via Solcasts `forecast_day_3..7` (härledda ur imorgon-entiteten) och väntas in om de är minst 10 % billigare. Nödstart undviker natten 23–06. `next_due` = senaste körning + min-dagar.
