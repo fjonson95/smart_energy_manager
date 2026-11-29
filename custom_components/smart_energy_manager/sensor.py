@@ -1,7 +1,6 @@
 """Sensors for Smart Energy Manager."""
 from __future__ import annotations
 
-import re
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -14,7 +13,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.const import UnitOfPower, UnitOfElectricCurrent
 from homeassistant.util import dt as dt_util
 
-from .const import CONF_BATTERY_MIN_SOC, DEFAULT_BATTERY_MIN_SOC, DOMAIN, NO_CAR_SELECTED
+from .const import CONF_BATTERY_MIN_SOC, DEFAULT_BATTERY_MIN_SOC, DOMAIN, NO_CAR_SELECTED, POWER_VALUE_RE
 from .coordinator import SmartEnergyCoordinator
 
 _EMPTY_RESET_MARGIN_PCT = 5.0
@@ -331,9 +330,6 @@ class SmartEnergyPhaseL3Sensor(_BaseEnergySensor):
         return round(d.phase_loads.L3) if d else 0
 
 
-_POWER_VALUE_RE = re.compile(r"\s*[-+]?\d+(?:\.\d+)?W\b")
-
-
 class SmartEnergyDecisionReasonSensor(_BaseEnergySensor):
     _attr_unique_id = "sem_decision_reason"
     _attr_translation_key = "decision_reason"
@@ -349,7 +345,7 @@ class SmartEnergyDecisionReasonSensor(_BaseEnergySensor):
         # och gjorde annars att den här texten bytte state nästan varje
         # 30s-cykel bara för att en watt-siffra vinglat, trots att själva
         # resonemanget (varför) var oförändrat.
-        reason = _POWER_VALUE_RE.sub("", d.reason)
+        reason = POWER_VALUE_RE.sub("", d.reason)
         return reason[:255]
 
 

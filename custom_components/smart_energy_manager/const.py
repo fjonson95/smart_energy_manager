@@ -1,6 +1,11 @@
 """Constants for Smart Energy Manager."""
+import re
 
 DOMAIN = "smart_energy_manager"
+
+# Effektsiffror ("+0W", "-2333W") rensas ur beslutstexten. Ligger här och inte
+# i sensor.py så att testet kan importera den utan Home Assistant (CI).
+POWER_VALUE_RE = re.compile(r"\s*[-+]?\d+(?:\.\d+)?W\b")
 PLATFORMS = ["sensor", "switch", "number", "select"]
 
 # ── Nätmätare & prissättning ──────────────────────────────────────────────────

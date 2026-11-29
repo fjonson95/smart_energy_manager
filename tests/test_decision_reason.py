@@ -3,11 +3,11 @@
 Exekutorn skriver effekten med tecken ("+0W", "-2333W"); sensorn tog bara bort
 minustecknet, så "håller batteriet +0W" blev "håller batteriet +".
 """
-from custom_components.smart_energy_manager.sensor import _POWER_VALUE_RE
+from custom_components.smart_energy_manager.const import POWER_VALUE_RE
 
 
 def _strip(text):
-    return _POWER_VALUE_RE.sub("", text)
+    return POWER_VALUE_RE.sub("", text)
 
 
 def test_signed_power_values_are_removed_without_leftover_sign():
