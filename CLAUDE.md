@@ -60,7 +60,7 @@ docs/decisions.md       # Daterade beslut och flyttade incidentberättelser (P01
 - `manual` – inga automatiska beslut
 
 ### Beslutspipeline (var 30:e sekund)
-1. `coordinator._async_update_data()` hämtar alla sensor-states
+1. `coordinator._async_update_data()` hämtar alla sensor-states; varje steg är en egen metod (`_read_prices`, `_read_house_load_w`, `_build_price_schedule`, `_compute_solar_takeover_dt`, `_read_outdoor_temps`, `_update_consumption_trackers`, `_build_energy_state`, `_maybe_rebuild_plan`, `_apply_active_plan`, `_decide_and_execute`, `_coordinator_data`)
 2. Bygger `EnergyState` med laddare, batteri, sol, priser
 3. `DPPlanner.build_plan()` (`dp_planner.py`) bygger om DayPlan i en arbetstråd (var 15:e min, när priserna ändras eller när Legionellas fönster ändras). Dygnsnivån för lasten kommer från `calibrated_daily_levels()` (delad med backtestens standard `--load-level calib`). Planen får Legionellas fönster som känd last (`LegionellaManager.planned_window`), laddtak per kvart från fasgränsen (B4.1) och schemalägger bilens nätladdning (`coordinator._plan_ev_demand()`, B5.2). `plan_if_fresh()` släpper en plan som är äldre än 30 min; då styr kontrollerns regler utan plan.
 4. `EnergyController.compute()` returnerar `ControlDecision` (EV, varmvatten, fasskydd, preliminärt batteri)

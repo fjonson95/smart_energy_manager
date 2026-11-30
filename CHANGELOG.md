@@ -4,6 +4,13 @@ All notable changes to Smart Energy Manager. See [README.md](README.md) for the 
 
 Backtest figures are savings against a house without a battery. From 0.9.81 they are inventory-adjusted (energy left in the battery counts): summer = `testdata/history`, winter = Jan–Apr 2026, "without hindsight" = 27 Oct–10 Nov and 10–14 Nov with real Solcast forecasts.
 
+## 0.9.89 – 2026-11-30 – Phase C2: update cycle split into steps
+
+**Cleaned up**
+- The 560-line update cycle is split into separate steps (prices, house load, price schedule, sun takeover time, temperatures, consumption trackers, state, plan rebuild, active plan, decide and execute). The main function is now about 90 lines. Behaviour is unchanged: the old and new cycle gave identical state, decisions, plans and service calls in six simulated scenarios.
+
+**Verified:** pytest 96 (with and without Home Assistant) · backtests unchanged (summer 212.95 · winter 1 357.69 kr) · old/new cycle identical in 6 scenarios
+
 ## 0.9.88 – 2026-11-29 – Phase C1: dead code removed
 
 **Changed**

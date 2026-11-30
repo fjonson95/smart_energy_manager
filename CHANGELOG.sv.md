@@ -4,6 +4,13 @@ Alla nämnvärda ändringar i Smart Energy Manager. Se [README.sv.md](README.sv.
 
 Backtestsiffror är besparing mot ett hus utan batteri. Från 0.9.81 är de lagerjusterade (energin kvar i batteriet räknas med): sommar = `testdata/history`, vinter = jan–apr 2026, "utan facit" = 27 okt–10 nov och 10–14 nov med riktiga Solcast-prognoser.
 
+## 0.9.89 – 2026-11-30 – Fas C2: uppdateringscykeln uppdelad i steg
+
+**Städat**
+- Uppdateringscykeln på 560 rader är uppdelad i separata steg (priser, huslast, prisschema, soltidpunkt, temperaturer, förbrukningsspårning, tillstånd, planbygge, aktiv plan, beslut och utförande). Huvudfunktionen är nu runt 90 rader. Beteendet är oförändrat: gammal och ny cykel gav identiskt tillstånd, beslut, planer och tjänsteanrop i sex simulerade scenarier.
+
+**Verifierat:** pytest 96 (med och utan Home Assistant) · backtest oförändrad (sommar 212,95 · vinter 1 357,69 kr) · gammal/ny cykel identisk i 6 scenarier
+
 ## 0.9.88 – 2026-11-29 – Fas C1: död kod borttagen
 
 **Ändrat**

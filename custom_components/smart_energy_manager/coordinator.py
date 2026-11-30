@@ -1224,23 +1224,8 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
     async def _async_update_data(self) -> dict:
         c = self._config
         try:
-            spot_price    = self._get_nordpool_price()
-            grid_fees     = float(c.get(CONF_GRID_FEES,         DEFAULT_GRID_FEES))
-            energy_tax    = float(c.get(CONF_ENERGY_TAX,        DEFAULT_ENERGY_TAX))
-            vat_rate      = float(c.get(CONF_VAT_RATE,          DEFAULT_VAT_RATE))
-            extra_revenue = float(c.get(CONF_SELL_EXTRA_REVENUE, DEFAULT_SELL_EXTRA_REVENUE))
-
-            buy_price  = self._controller.calculate_buy_price(spot_price, grid_fees, energy_tax, vat_rate)
-            sell_price = self._controller.calculate_sell_price(spot_price, extra_revenue)
-
-            # Gårdagens förbrukning – behövs tidigt för huslastgolvet nedan
-            yesterday_kwh: Optional[float] = None
-            yest_entity = c.get(CONF_YESTERDAY_CONSUMPTION_ENTITY)
-            if yest_entity:
-                _yest_st = self.hass.states.get(yest_entity)
-                if _yest_st:
-                    _lp = _yest_st.attributes.get("last_period")
-                    yesterday_kwh = float(_lp) if _lp is not None else None
+            spot_price, buy_price, sell_price = self._read_prices()
+            yesterday_kwh = self._read_yesterday_kwh()
 
             grid_l1 = self._get_grid_power_w(c.get(CONF_GRID_POWER_L1))
             grid_l2 = self._get_grid_power_w(c.get(CONF_GRID_POWER_L2))
@@ -1251,178 +1236,22 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
             battery_pwr_w = -_bat_raw if c.get(CONF_BATTERY_POWER_INVERTED, False) else _bat_raw
             chargers      = self._build_charger_states()
 
-            ev_total_w = sum(ch.power_w for ch in chargers)
-            house_load_w, _house_load_from_sensor = self._get_house_load_w(
-                grid_l1, grid_l2, grid_l3, solar_w, battery_pwr_w, ev_total_w
+            house_load_w = self._read_house_load_w(
+                grid_l1, grid_l2, grid_l3, solar_w, battery_pwr_w, chargers, yesterday_kwh,
             )
-            # Golvskydd gäller BARA energibalansformeln (house_load_entity saknas/unavailable).
-            # Den formeln har en känd bugg vid batteribyte (urladdning→laddning): grid-sensorn
-            # visar export (-) i övergångscykeln → house_load ≈ 0W → solöverskott = hela
-            # solproduktionen → batteriet ber om maxladdning från nätet. En riktig mätarläsning
-            # (median-filtrerad ovan) ska aldrig klämmas mot gårdagens snitt – en genuin dipp
-            # mitt på dagen är då legitim, inte en formelbugg.
-            if not _house_load_from_sensor and solar_w > 200 and yesterday_kwh:
-                _load_floor = yesterday_kwh / 24.0 * 1000.0
-                if house_load_w < _load_floor:
-                    _LOGGER.debug(
-                        "Huslast %.0fW under golvet %.0fW (formelbuggar vid batteribyte) – korrigeras",
-                        house_load_w, _load_floor,
-                    )
-                    house_load_w = _load_floor
             solar_surplus_w = max(0.0, solar_w - house_load_w)
 
-            # Prisschema från Nordpool + Solcast-attributen
             now = dt_util.now()
             self._update_daily_savings(now, grid_l1 + grid_l2 + grid_l3, battery_pwr_w, buy_price, sell_price)
             house_load_avg_w = self._get_house_load_avg_w(house_load_w, now)
             self._update_hourly_shape(now, house_load_w)
-            nordpool_entity = c.get(CONF_NORDPOOL_ENTITY)
-            nordpool_type = c.get(CONF_NORDPOOL_TYPE, NORDPOOL_TYPE_HACS)
-            price_schedule = None
-            if nordpool_entity:
-                try:
-                    solcast_today_attrs = None
-                    solcast_tomorrow_attrs = None
-                    # solcast_today_entity pekar normalt på en "remaining"-sensor (P3-2
-                    # produktionskvot + låg-sol-EV-marginal vill ha det värdet) som saknar
-                    # detailedForecast - per-slot-prognosen (is_dark, kvällsfyllning,
-                    # reserve_at) behöver därför en egen källa. Faller tillbaka på
-                    # solcast_today_entity om den separata inte är satt.
-                    sc_today = c.get(CONF_SOLCAST_TODAY_DETAILED) or c.get(CONF_SOLCAST_TODAY)
-                    sc_tomorrow = c.get(CONF_SOLCAST_TOMORROW)
-                    if sc_today:
-                        st = self.hass.states.get(sc_today)
-                        if st:
-                            solcast_today_attrs = dict(st.attributes)
-                    if sc_tomorrow:
-                        st = self.hass.states.get(sc_tomorrow)
-                        if st:
-                            solcast_tomorrow_attrs = dict(st.attributes)
-                    self._maybe_archive_solcast(now, solcast_today_attrs, solcast_tomorrow_attrs)
+            price_schedule = await self._build_price_schedule(now)
+            solar_takeover_dt = self._compute_solar_takeover_dt(yesterday_kwh, house_load_w, solar_w)
 
-                    if nordpool_type == NORDPOOL_TYPE_OFFICIAL:
-                        official_data = await self._fetch_official_nordpool_slots()
-                        if official_data and official_data.get("today"):
-                            synthetic_attrs = {
-                                "raw_today": official_data["today"],
-                                "raw_tomorrow": official_data.get("tomorrow", []),
-                            }
-                            price_schedule = self._price_scheduler.compute(
-                                synthetic_attrs, now,
-                                solcast_today_attrs=solcast_today_attrs,
-                                solcast_tomorrow_attrs=solcast_tomorrow_attrs,
-                                price_in_cents=False,
-                            )
-                    else:
-                        nordpool_state = self.hass.states.get(nordpool_entity)
-                        if nordpool_state and nordpool_state.attributes:
-                            price_schedule = self._price_scheduler.compute(
-                                nordpool_state.attributes, now,
-                                solcast_today_attrs=solcast_today_attrs,
-                                solcast_tomorrow_attrs=solcast_tomorrow_attrs,
-                                price_in_cents=self._nordpool_price_in_cents(nordpool_state.attributes),
-                            )
-                except Exception as e:
-                    _LOGGER.warning("Kunde inte beräkna prisschema: %s", e)
-
-            # Tidpunkt då sol förväntas täcka huslasten.
-            # Referenslast = gårdagens snitt (stabil, immun mot nattliga spikar).
-            # Sök först i dagens prognos (framtida slots), sedan imorgons.
-            # Sparar undan det senaste giltiga värdet så att inaktuell Solcast-data
-            # inte nollställer takeover-tid mitt i natten.
-            _ref_load_w = (yesterday_kwh / 24.0 * 1000.0) if yesterday_kwh else house_load_w
-            solar_takeover_dt = None
-            _now_for_takeover = datetime.now(timezone.utc)
-            for _sc_key in (CONF_SOLCAST_TODAY_DETAILED, CONF_SOLCAST_TODAY, CONF_SOLCAST_TOMORROW):
-                _sc_entity = c.get(_sc_key)
-                if not _sc_entity:
-                    continue
-                _sc_st = self.hass.states.get(_sc_entity)
-                if not _sc_st:
-                    continue
-                for slot in _sc_st.attributes.get("detailedForecast", []):
-                    try:
-                        slot_start = datetime.fromisoformat(slot["period_start"])
-                        if slot_start.tzinfo is None:
-                            slot_start = slot_start.replace(tzinfo=timezone.utc)
-                        if slot_start <= _now_for_takeover:
-                            continue
-                        if slot.get("pv_estimate10", 0.0) * 1000.0 >= _ref_load_w:
-                            solar_takeover_dt = slot_start
-                            break
-                    except Exception:
-                        pass
-                if solar_takeover_dt is not None:
-                    break
-
-            # Nollställ sparat värde när sol producerar (nytt dygn börjar)
-            if solar_w > 200:
-                self._saved_solar_takeover_dt = None
-
-            if solar_takeover_dt is not None:
-                self._saved_solar_takeover_dt = solar_takeover_dt
-            elif self._saved_solar_takeover_dt is not None:
-                # Solcast inaktuell – återanvänd senast kända takeover-tid
-                solar_takeover_dt = self._saved_solar_takeover_dt
-                _LOGGER.debug("solar_takeover_dt: Solcast inaktuell, återanvänder sparat värde %s", solar_takeover_dt)
-            if solar_takeover_dt is None and (sun_rising := self._get_sun_datetime("next_rising")):
-                solar_takeover_dt = sun_rising + timedelta(hours=3)
-                _LOGGER.debug("solar_takeover_dt: fallback soluppgång+3h → %s", solar_takeover_dt)
-
-            # Utomhustemperatur och förbrukningsprognos.
-            # Dämpad (utjämnad) utetemp är en bättre proxy för värmebehov än
-            # ett eget dygnsmedel av momentana avläsningar (se
-            # docs/forbrukningsanalys.md) – används direkt om konfigurerad,
-            # annars faller vi tillbaka på det gamla rullande-medel-beteendet.
-            # outdoor_temp (momentanvärdet) behövs alltid för state.outdoor_temp_c
-            # nedan - oavsett om den dämpade sensorn används för modellen eller ej.
-            # Läses därför okonditionerat, inte bara inuti fallback-grenen.
-            outdoor_temp: Optional[float] = None
-            temp_entity = c.get(CONF_OUTDOOR_TEMP_ENTITY)
-            if temp_entity:
-                val = self._get_state_float(temp_entity)
-                if val != 0.0 or self.hass.states.get(temp_entity) is not None:
-                    outdoor_temp = val
-
-            damped_temp_entity = c.get(CONF_DAMPED_OUTDOOR_TEMP_ENTITY)
-            temp_for_model: Optional[float] = None
-            if damped_temp_entity:
-                val = self._get_state_float(damped_temp_entity)
-                if val != 0.0 or self.hass.states.get(damped_temp_entity) is not None:
-                    temp_for_model = val
-
-            if temp_for_model is None:
-                # Bygg upp rullande dygnsmedeltemperatur.
-                # Modellen är kalibrerad mot dygnsmedeltemp, inte ögonblicksvärde.
-                if outdoor_temp is not None:
-                    today_str = now.strftime("%Y-%m-%d")
-                    if today_str != self._temp_sample_date:
-                        # Nytt dygn – lås in gårdagens medelvärde och nollställ
-                        if self._temp_samples:
-                            self._yesterday_avg_temp = sum(self._temp_samples) / len(self._temp_samples)
-                            _LOGGER.debug(
-                                "Temperaturmedel för %s: %.1f °C (%d mätningar)",
-                                self._temp_sample_date, self._yesterday_avg_temp, len(self._temp_samples),
-                            )
-                        self._temp_samples = []
-                        self._temp_sample_date = today_str
-                    self._temp_samples.append(outdoor_temp)
-
-                # Välj temperaturindata: gårdagens medel om tillgängligt, annars aktuell
-                temp_for_model = self._yesterday_avg_temp if self._yesterday_avg_temp is not None else outdoor_temp
-
+            outdoor_temp, temp_for_model = self._read_outdoor_temps(now)
             # Desinficering/legionella pågår? – återanvänd samma switch som legionella-fliken
             disinfecting_active = self._get_state_bool(c.get(CONF_LEGIONELLA_SWITCH))
-
-            predicted_daily_kwh = 0.0
-            if temp_for_model is not None:
-                t_bal = float(c.get(CONF_HEAT_BALANCE_TEMP, DEFAULT_HEAT_BALANCE_TEMP))
-                k     = float(c.get(CONF_HEAT_FACTOR_KWH_DD, DEFAULT_HEAT_FACTOR_KWH_DD))
-                base  = float(c.get(CONF_BASE_DHW_KWH, DEFAULT_BASE_DHW_KWH))
-                predicted_daily_kwh = base + k * max(0.0, t_bal - temp_for_model)
-                if disinfecting_active:
-                    extra = float(c.get(CONF_DISINFECTING_EXTRA_KWH, DEFAULT_DISINFECTING_EXTRA_KWH))
-                    predicted_daily_kwh += extra
+            predicted_daily_kwh = self._predict_daily_kwh(temp_for_model, disinfecting_active)
 
             # Legionella – läs switch (tri-state: unavailable ska INTE tolkas som av,
             # annars misstolkas ett kort kommunikationsglapp mot ems-esp som att
@@ -1433,96 +1262,7 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
                 self._legionella_last_on_time = now
             hot_water_temp = self._get_hot_water_temp()
 
-            # 7-dygns rullande dygnsförbrukning, netto exkl. "dump" – elpatronenergi
-            # UTANFÖR ett legionella-desinficeringsfönster (v1.0 steg 1B). Grindar
-            # på elpatronens EGNA status/nivå (fångar pannans egen PV-logik och
-            # manuella körningar, inte bara SEM:s kommenderade extra-varmvatten),
-            # och på den RIKTIGA desinficeringsswitchen med 45 minuters eftersläng
-            # (EMS-ESP rapporterar av något innan uppvärmningen faktiskt stannar) –
-            # inte en antagen veckodag. auxheaterlevel är en effektnivå i procent av
-            # elpatronens märkeffekt (regression: 8,83 kW, 22 dygns data).
-            auxheater_status = self._get_state_tristate(c.get(CONF_AUXHEATER_STATUS_ENTITY))
-            auxheater_level_val = self._get_state_float(c.get(CONF_AUXHEATER_LEVEL_ENTITY), default=None)
-            auxheater_rated_kw = float(c.get(CONF_AUXHEATER_RATED_KW, DEFAULT_AUXHEATER_RATED_KW))
-            today_str = now.strftime("%Y-%m-%d")
-            if today_str != self._daily_consumption_date:
-                if self._daily_consumption_date and yesterday_kwh is not None:
-                    net_kwh = max(0.0, yesterday_kwh - self._dump_energy_today_kwh)
-                    self._daily_consumption_history.append({
-                        "date": self._daily_consumption_date,
-                        "total_kwh": round(yesterday_kwh, 3),
-                        "dump_kwh": round(self._dump_energy_today_kwh, 3),
-                        "net_kwh": round(net_kwh, 3),
-                        "mean_temp_c": (
-                            round(self._outdoor_temp_day_sum / self._outdoor_temp_day_n, 2)
-                            if self._outdoor_temp_day_n else None
-                        ),
-                    })
-                    self._daily_consumption_history = self._daily_consumption_history[-7:]
-                    self.hass.async_create_task(self._save_daily_consumption_store())
-                    _LOGGER.info(
-                        "Dygnsförbrukning %s: totalt %.1f kWh, dump %.1f kWh, netto %.1f kWh",
-                        self._daily_consumption_date, yesterday_kwh, self._dump_energy_today_kwh, net_kwh,
-                    )
-                self._dump_energy_today_kwh = 0.0
-                self._daily_consumption_date = today_str
-                self._dump_last_update = now
-                self._outdoor_temp_day_sum = 0.0
-                self._outdoor_temp_day_n = 0
-            if outdoor_temp is not None:
-                self._outdoor_temp_day_sum += outdoor_temp
-                self._outdoor_temp_day_n += 1
-
-            if self._dump_last_update is not None:
-                _dt_h = (now - self._dump_last_update).total_seconds() / 3600.0
-                # Övre gräns (30 min) skyddar mot felaktiga hopp efter en omstart
-                # eller ett långt pollningsglapp. Oläsbar elpatron-status/nivå
-                # hoppar över cykeln helt (räknas varken som dump eller normal
-                # förbrukning just den cykeln) istället för att tolkas som 0 –
-                # samma princip som P3-2-fixen.
-                if (
-                    auxheater_status is True
-                    and auxheater_level_val is not None
-                    and 0.0 < _dt_h < 0.5
-                ):
-                    in_disinfection_window = (
-                        legionella_switch_on is not False  # True ELLER okänt (oklart -> obligatorisk, säkrare riktning)
-                        or (
-                            self._legionella_last_on_time is not None
-                            and now - self._legionella_last_on_time <= timedelta(minutes=45)
-                        )
-                    )
-                    if not in_disinfection_window:
-                        auxheater_power_w = auxheater_level_val / 100.0 * auxheater_rated_kw * 1000.0
-                        self._dump_energy_today_kwh += auxheater_power_w / 1000.0 * _dt_h
-            self._dump_last_update = now
-
-            # Steg 7 punkt 2-baslinje: elpatron-/eltillskottsaktivitet totalt,
-            # OBEROENDE av dygnsförbrukningens legionella-undantag ovan (annat
-            # syfte - se kommentaren vid store-deklarationen i __init__). Ingen
-            # auxheater_status-koppling (den CONF:en är ofta okonfigurerad,
-            # som här) - auxheater_level_val > 0 räcker som "på"-signal.
-            if today_str != self._heating_backup_date:
-                if self._heating_backup_date:
-                    self._heating_backup_history.append({
-                        "date": self._heating_backup_date,
-                        "aux_heat_on_hours": round(self._aux_heat_on_seconds_today / 3600.0, 2),
-                        "aux_heat_energy_kwh": round(self._aux_heat_energy_today_kwh, 3),
-                    })
-                    self._heating_backup_history = self._heating_backup_history[-60:]
-                    self.hass.async_create_task(self._save_heating_backup_store())
-                self._aux_heat_on_seconds_today = 0.0
-                self._aux_heat_energy_today_kwh = 0.0
-                self._heating_backup_date = today_str
-                self._heating_backup_last_update = now
-
-            if self._heating_backup_last_update is not None:
-                _hb_dt_h = (now - self._heating_backup_last_update).total_seconds() / 3600.0
-                if auxheater_level_val is not None and 0.0 < _hb_dt_h < 0.5 and auxheater_level_val > 0.0:
-                    self._aux_heat_on_seconds_today += _hb_dt_h * 3600.0
-                    aux_power_w = auxheater_level_val / 100.0 * auxheater_rated_kw * 1000.0
-                    self._aux_heat_energy_today_kwh += aux_power_w / 1000.0 * _hb_dt_h
-            self._heating_backup_last_update = now
+            self._update_consumption_trackers(now, yesterday_kwh, outdoor_temp, legionella_switch_on)
             legionella_active, legionella_reason = self._legionella.should_run_now(
                 now, solar_surplus_w,
                 switch_is_on=legionella_switch_on,
@@ -1532,65 +1272,24 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
                 future_solar=self._get_future_solar_hourly(now),
             )
 
-            state = EnergyState(
-                solar_power_w=solar_w,
-                solar_forecast_today_kwh=self._get_state_float(c.get(CONF_SOLCAST_TODAY)),
-                solar_forecast_tomorrow_kwh=self._get_state_float(c.get(CONF_SOLCAST_TOMORROW)),
-                # 0 om ingen strypningsentitet konfigurerad - stänger av P4-2 steg 5 helt
-                # (se _auto_mode: "if remaining_w > 100 and state.inverter_rated_kw > 0").
-                inverter_rated_kw=(
-                    float(c.get(CONF_SOLAR_INVERTER_RATED_KW, DEFAULT_SOLAR_INVERTER_RATED_KW))
-                    if c.get(CONF_SOLAR_CURTAILMENT_ENTITY) else 0.0
-                ),
-
-                battery_soc_pct=self._get_state_float(c.get(CONF_BATTERY_SOC), default=50.0),
-                battery_power_w=battery_pwr_w,
-                battery_capacity_kwh=float(c.get(CONF_BATTERY_CAPACITY_KWH, 10.0)),
-                battery_max_power_kw=float(c.get(CONF_BATTERY_MAX_POWER_KW, 5.0)),
-                battery_ac_discharge_energy_kwh=self._get_state_float(
-                    c.get(CONF_BATTERY_AC_DISCHARGE_ENERGY_ENTITY), default=None,
-                ),
-                battery_ac_charge_energy_kwh=self._get_state_float(
-                    c.get(CONF_BATTERY_AC_CHARGE_ENERGY_ENTITY), default=None,
-                ),
-
+            state = self._build_energy_state(
+                now,
+                solar_w=solar_w,
+                battery_pwr_w=battery_pwr_w,
                 chargers=chargers,
-
-                heat_pump_power_w=self._get_state_float(c.get(CONF_HEAT_PUMP_POWER)),
-                heat_pump_phase=c.get(CONF_HEAT_PUMP_PHASE, DEFAULT_HEAT_PUMP_PHASE),
-                extra_hot_water_on=self._get_state_bool(c.get(CONF_HEAT_PUMP_EXTRA_HOT_WATER)),
-                extra_hot_water_locked_on=self._extra_hot_water_locked(now),
-                heat_pump_phase_current_a=self._get_heat_pump_phase_currents(),
-                heat_pump_patron_phases=c.get(CONF_HEAT_PUMP_PATRON_PHASES, DEFAULT_HEAT_PUMP_PATRON_PHASES),
-                heat_pump_patron_power_kw=float(c.get(CONF_HEAT_PUMP_PATRON_POWER_KW, DEFAULT_HEAT_PUMP_PATRON_POWER_KW)),
-                boiler_pvmaxcomp_max_kw=float(c.get(CONF_BOILER_PVMAXCOMP_MAX_KW, DEFAULT_BOILER_PVMAXCOMP_MAX_KW)),
-
-                legionella_active=legionella_active,
-
-                grid_power_l1=grid_l1,
-                grid_power_l2=grid_l2,
-                grid_power_l3=grid_l3,
-                grid_current_l1=self._get_state_float(c.get(CONF_GRID_CURRENT_L1)),
-                grid_current_l2=self._get_state_float(c.get(CONF_GRID_CURRENT_L2)),
-                grid_current_l3=self._get_state_float(c.get(CONF_GRID_CURRENT_L3)),
-
+                grid_l1=grid_l1,
+                grid_l2=grid_l2,
+                grid_l3=grid_l3,
                 house_load_w=house_load_w,
                 house_load_avg_w=house_load_avg_w,
-                hot_water_temp_c=hot_water_temp,
-                extra_hot_water_max_temp=float(c.get(CONF_EXTRA_HOT_WATER_MAX_TEMP, DEFAULT_EXTRA_HOT_WATER_MAX_TEMP)),
-                extra_hot_water_min_temp=float(c.get(CONF_EXTRA_HOT_WATER_MIN_TEMP, DEFAULT_EXTRA_HOT_WATER_MIN_TEMP)),
-
-                spot_price_sek_kwh=spot_price,
-                buy_price_sek_kwh=buy_price,
-                sell_price_sek_kwh=sell_price,
-
-                operating_mode=self.operating_mode,
-                now=now,
+                hot_water_temp=hot_water_temp,
+                legionella_active=legionella_active,
+                spot_price=spot_price,
+                buy_price=buy_price,
+                sell_price=sell_price,
                 price_schedule=price_schedule,
-                yesterday_consumption_kwh=yesterday_kwh,
-                rolling_consumption_kwh=self._get_rolling_consumption_kwh(),
-                outdoor_temp_c=outdoor_temp,
-                avg_temp_yesterday_c=self._yesterday_avg_temp,
+                yesterday_kwh=yesterday_kwh,
+                outdoor_temp=outdoor_temp,
                 disinfecting_active=disinfecting_active,
                 predicted_daily_kwh=predicted_daily_kwh,
                 solar_takeover_dt=solar_takeover_dt,
@@ -1600,187 +1299,624 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
             pv_production_ratio = self._update_pv_production_ratio(now, state.solar_forecast_today_kwh)
             self._update_snow(now, state.outdoor_temp_c)
 
-            # ── Dag-framåt plan ────────────────────────────────────────────
-            # Direkt efter omstart saknar Sonnen-sensorn värde och SOC faller tillbaka på 50 %;
-            # en plan byggd på det låg kvar i 15 min (9/11: V 6,20 kr med batteriet på 99 %).
-            soc_known = self._get_state_float(c.get(CONF_BATTERY_SOC), default=None) is not None
-            if price_schedule and soc_known:
-                ps_sig = (
-                    len(price_schedule.slots),
-                    price_schedule.slots[0].start if price_schedule.slots else None,
-                    price_schedule.slots[-1].start if price_schedule.slots else None,
-                )
-                plan_expired = self._day_plan is None or now >= self._day_plan.valid_until
-                # Planen byggs också om när Legionellas fönster ändras (valt,
-                # startat, klart) – patronen tar fasutrymmet DP annars laddar i.
-                legionella_window = self._legionella.planned_window
-                # Ny snötäckning (eller fri igen) ska slå igenom direkt, inte efter 15 min.
-                snow_sig = (self._snow.covered, round(self._snow.ratio * 20) / 20)
-                if (plan_expired or ps_sig != self._last_plan_ps_sig
-                        or legionella_window != self._plan_legionella_window
-                        or snow_sig != self._plan_snow_sig):
-                    self._plan_legionella_window = legionella_window
-                    self._plan_snow_sig = snow_sig
-                    known_loads = []
-                    if legionella_window is not None:
-                        known_loads.append((
-                            legionella_window[0], legionella_window[1],
-                            float(c.get(CONF_HEAT_PUMP_PATRON_POWER_KW, DEFAULT_HEAT_PUMP_PATRON_POWER_KW)),
-                            tuple(c.get(CONF_HEAT_PUMP_PATRON_PHASES, DEFAULT_HEAT_PUMP_PATRON_PHASES)),
-                        ))
-                    try:
-                        # EV-marginal: flat buffert om NÅGON laddare har en vald
-                        # bil under sitt SOC-mål och sol inte räcker idag/imorgon
-                        # (lågsol/vinterscenario – annars sköts laddningen av
-                        # solöverskottet, ingen extra reserv behövs).
-                        _low_solar_today_ev = (
-                            state.solar_forecast_today_kwh > 0
-                            and state.solar_forecast_today_kwh < DEFAULT_CHEAP_CHARGE_MAX_SOLAR_KWH
-                        )
-                        _low_solar_tomorrow_ev = state.solar_forecast_tomorrow_kwh < DEFAULT_CHEAP_CHARGE_MAX_SOLAR_KWH
-                        _ev_needs_charge = any(
-                            ch.connected and ch.active_car_name != NO_CAR_SELECTED
-                            and (ch.soc_pct is None or ch.soc_pct < ch.soc_target)
-                            for ch in state.chargers
-                        )
-                        ev_reserve_margin_kwh = (
-                            float(c.get(CONF_EV_RESERVE_MARGIN_KWH, DEFAULT_EV_RESERVE_MARGIN_KWH))
-                            if _ev_needs_charge and (_low_solar_today_ev or _low_solar_tomorrow_ev)
-                            else 0.0
-                        )
-                        await self._update_forecast_temps()
-                        self._solar_factors = solar_factors(
-                            self._snow, dt_util.as_local(now).date(), self._forecast_days_by_date,
-                        )
-                        _tomorrow = dt_util.as_local(now).date() + timedelta(days=1)
-                        self._day_plan_levels = calibrated_daily_levels(
-                            self._daily_consumption_history, now.date(), self._forecast_mean_temp_by_date,
-                        ) or {}
-                        _ev_demand, self._plan_ev_charger_name = self._plan_ev_demand(state, now)
-                        _t0 = time.monotonic()
-                        self._day_plan = await self.hass.async_add_executor_job(functools.partial(
-                            self._dp_planner.build_plan,
-                            now=now,
-                            battery_soc_pct=state.battery_soc_pct,
-                            battery_capacity_kwh=state.battery_capacity_kwh,
-                            battery_max_power_kw=state.battery_max_power_kw,
-                            ps=price_schedule,
-                            predicted_daily_kwh=state.predicted_daily_kwh,
-                            solar_forecast_tomorrow_kwh=state.solar_forecast_tomorrow_kwh
-                            * self._solar_factors.get(_tomorrow, 1.0),
-                            solar_takeover_dt=state.solar_takeover_dt,
-                            house_load_w=state.house_load_w,
-                            pv_production_ratio=pv_production_ratio,
-                            yesterday_consumption_kwh=state.yesterday_consumption_kwh,
-                            house_load_avg_w=state.house_load_avg_w,
-                            ev_reserve_margin_kwh=ev_reserve_margin_kwh,
-                            rolling_consumption_kwh=state.rolling_consumption_kwh,
-                            load_shape_p50=self._get_load_shape(0.5),
-                            daily_load_kwh_by_date=self._day_plan_levels or None,
-                            known_loads=known_loads,
-                            ev_demand=_ev_demand,
-                            phase_limit_a=self._controller.max_current_effective,
-                            grid_voltage=self._controller.voltage,
-                            solar_factor_by_date=self._solar_factors or None,
-                        ))
-                        self._last_plan_ps_sig = ps_sig
-                        _LOGGER.info(
-                            "Plan (DP) byggd på %.0f ms: %s",
-                            (time.monotonic() - _t0) * 1000.0, self._day_plan.notes,
-                        )
-                        self._maybe_log_plan(now, state, price_schedule)
-                    except Exception as _plan_err:
-                        _LOGGER.warning("Plan (DP): kunde inte byggas: %s", _plan_err)
-
-            active_plan = plan_if_fresh(self._day_plan, now)
-            if (active_plan is None) != self._plan_stale and self._day_plan is not None:
-                if active_plan is None:
-                    _LOGGER.warning("Planen är för gammal – styr utan plan tills en ny byggs")
-                else:
-                    _LOGGER.info("Ny plan – exekutorn följer planen igen")
-            self._plan_stale = active_plan is None and self._day_plan is not None
-            if active_plan:
-                _cs = active_plan.slot_at(now)
-                state.plan_action = _cs.action if _cs else None
-                state.plan_export_floor_kwh = active_plan.export_floor_kwh
-                state.plan_marginal_value_charge_sek_kwh = active_plan.marginal_value_charge_sek_kwh
-                # Bilens nätladdning kommer bara från planen (B5.2/B5.4.1).
-                _ev_cs = _cs if self._plan_ev_charger_name else None
-                if _ev_cs is not None:
-                    state.plan_ev_charge_w = _ev_cs.ev_charge_w
-                    state.plan_ev_charger_name = self._plan_ev_charger_name
-
-            decision = self._controller.compute(state)
-            self._last_decision = decision
-
-            # Plan-executor: enda skrivställe för batteriets börvärden när en
-            # plan finns (P2-5). Delad metod med backtest-simulatorn – se
-            # EnergyController.apply_plan_executor() för hela resonemanget.
-            decision = self._controller.apply_plan_executor(
-                active_plan, self.operating_mode, state, decision, now, solar_surplus_w,
+            await self._maybe_rebuild_plan(now, state, price_schedule, pv_production_ratio)
+            active_plan = self._apply_active_plan(now, state)
+            decision = await self._decide_and_execute(
+                now, state, active_plan, solar_surplus_w, legionella_active, legionella_reason,
             )
-            self._last_decision = decision
-
-            if legionella_active:
-                decision.reason = legionella_reason + " | " + decision.reason
-
-            # Applicera minimitid-spärr på extra varmvatten innan exekvering
-            self._apply_extra_hot_water_min_runtime(decision, now)
-
-            # Skicka HA-notifieringar för laddare utan bilval
-            if decision.chargers_needing_selection:
-                await self._notify_car_selection_needed(decision.chargers_needing_selection)
-
-            await self._check_battery_operating_mode()
-            # Manual: EnergyController.compute() returnerar en tom ControlDecision
-            # (alla fält på sitt default-värde: 0 W, enable=False) för att signalera
-            # "inga beslut fattas" - men _execute_decision() skriver blint det den
-            # får. Utan denna spärr skrevs den tomma decisionen till Sonnen/laddare/
-            # varmvatten varje cykel, vilket i praktiken nollställde/stängde av allt
-            # brukaren just då försökte styra manuellt - motsatsen till manual-lägets
-            # syfte (CLAUDE.md: "används när du vill styra ... manuellt").
-            if self.operating_mode != MODE_MANUAL:
-                await self._execute_decision(state, decision, now)
-
-            return {
-                "state": state,
-                "decision": decision,
-                "buy_price": buy_price,
-                "sell_price": sell_price,
-                "spot_price": spot_price,
-                "house_load_w": house_load_w,
-                "solar_power_w": solar_w,
-                "solar_surplus_w": solar_surplus_w,
-                "ev_total_power_w": sum(ch.power_w for ch in state.chargers),
-                "battery_soc_pct": state.battery_soc_pct,
-                "battery_min_soc": float(c.get(CONF_BATTERY_MIN_SOC, DEFAULT_BATTERY_MIN_SOC)),
-                "battery_max_power_kw": state.battery_max_power_kw,
-                "legionella_active": legionella_active,
-                "legionella_last_run": self._legionella.last_run,
-                "legionella_days_since": self._legionella.days_since_last_run,
-                "legionella_next_due": self._legionella.next_due(),
-                "legionella_reason": legionella_reason,
-                "chargers_needing_selection": decision.chargers_needing_selection,
-                "price_schedule": price_schedule,
-                "yesterday_consumption_kwh": yesterday_kwh,
-                "negative_slots_ahead": price_schedule.negative_slots_ahead if price_schedule else 0,
-                "best_discharge_price": price_schedule.best_discharge_slot.buy_sek if price_schedule and price_schedule.best_discharge_slot else None,
-                "best_charge_price": price_schedule.best_charge_slot.buy_sek if price_schedule and price_schedule.best_charge_slot else None,
-                "solar_next_2h_kwh": price_schedule.solar_next_2h_kwh if price_schedule else 0.0,
-                "solar_next_4h_kwh": price_schedule.solar_next_4h_kwh if price_schedule else 0.0,
-                "solar_next_8h_kwh": price_schedule.solar_next_8h_kwh if price_schedule else 0.0,
-                "peak_solar_kw_next_8h": price_schedule.peak_solar_kw_next_8h if price_schedule else 0.0,
-                "hours_to_solar_peak": price_schedule.hours_to_solar_peak if price_schedule else 0.0,
-                "should_wait_for_solar": price_schedule.should_wait_for_solar if price_schedule else False,
-                "day_plan": self._day_plan,
-                "pv_production_ratio": pv_production_ratio,
-                "daily_savings": self._savings.today_summary(),
-                "daily_savings_history": self._savings.history,
-            }
+            return self._coordinator_data(
+                state, decision, price_schedule, solar_surplus_w,
+                legionella_active, legionella_reason, pv_production_ratio,
+            )
 
         except Exception as err:
             _LOGGER.exception("Fel vid uppdatering av Smart Energy Manager")
             raise UpdateFailed(f"Error updating Smart Energy Manager: {err}") from err
+
+    def _read_prices(self) -> tuple[float, float, float]:
+        c = self._config
+        spot_price    = self._get_nordpool_price()
+        grid_fees     = float(c.get(CONF_GRID_FEES,         DEFAULT_GRID_FEES))
+        energy_tax    = float(c.get(CONF_ENERGY_TAX,        DEFAULT_ENERGY_TAX))
+        vat_rate      = float(c.get(CONF_VAT_RATE,          DEFAULT_VAT_RATE))
+        extra_revenue = float(c.get(CONF_SELL_EXTRA_REVENUE, DEFAULT_SELL_EXTRA_REVENUE))
+
+        buy_price  = self._controller.calculate_buy_price(spot_price, grid_fees, energy_tax, vat_rate)
+        sell_price = self._controller.calculate_sell_price(spot_price, extra_revenue)
+        return spot_price, buy_price, sell_price
+
+    def _read_yesterday_kwh(self) -> Optional[float]:
+        yest_entity = self._config.get(CONF_YESTERDAY_CONSUMPTION_ENTITY)
+        if yest_entity:
+            _yest_st = self.hass.states.get(yest_entity)
+            if _yest_st:
+                _lp = _yest_st.attributes.get("last_period")
+                return float(_lp) if _lp is not None else None
+        return None
+
+    def _read_house_load_w(
+        self, grid_l1, grid_l2, grid_l3, solar_w, battery_pwr_w, chargers, yesterday_kwh,
+    ) -> float:
+        ev_total_w = sum(ch.power_w for ch in chargers)
+        house_load_w, _house_load_from_sensor = self._get_house_load_w(
+            grid_l1, grid_l2, grid_l3, solar_w, battery_pwr_w, ev_total_w
+        )
+        # Golvskydd gäller BARA energibalansformeln (house_load_entity saknas/unavailable).
+        # Den formeln har en känd bugg vid batteribyte (urladdning→laddning): grid-sensorn
+        # visar export (-) i övergångscykeln → house_load ≈ 0W → solöverskott = hela
+        # solproduktionen → batteriet ber om maxladdning från nätet. En riktig mätarläsning
+        # (median-filtrerad ovan) ska aldrig klämmas mot gårdagens snitt – en genuin dipp
+        # mitt på dagen är då legitim, inte en formelbugg.
+        if not _house_load_from_sensor and solar_w > 200 and yesterday_kwh:
+            _load_floor = yesterday_kwh / 24.0 * 1000.0
+            if house_load_w < _load_floor:
+                _LOGGER.debug(
+                    "Huslast %.0fW under golvet %.0fW (formelbuggar vid batteribyte) – korrigeras",
+                    house_load_w, _load_floor,
+                )
+                house_load_w = _load_floor
+        return house_load_w
+
+    async def _build_price_schedule(self, now: datetime):
+        """Prisschema från Nordpool + Solcast-attributen."""
+        c = self._config
+        nordpool_entity = c.get(CONF_NORDPOOL_ENTITY)
+        nordpool_type = c.get(CONF_NORDPOOL_TYPE, NORDPOOL_TYPE_HACS)
+        price_schedule = None
+        if nordpool_entity:
+            try:
+                solcast_today_attrs = None
+                solcast_tomorrow_attrs = None
+                # solcast_today_entity pekar normalt på en "remaining"-sensor (P3-2
+                # produktionskvot + låg-sol-EV-marginal vill ha det värdet) som saknar
+                # detailedForecast - per-slot-prognosen (is_dark, kvällsfyllning,
+                # reserve_at) behöver därför en egen källa. Faller tillbaka på
+                # solcast_today_entity om den separata inte är satt.
+                sc_today = c.get(CONF_SOLCAST_TODAY_DETAILED) or c.get(CONF_SOLCAST_TODAY)
+                sc_tomorrow = c.get(CONF_SOLCAST_TOMORROW)
+                if sc_today:
+                    st = self.hass.states.get(sc_today)
+                    if st:
+                        solcast_today_attrs = dict(st.attributes)
+                if sc_tomorrow:
+                    st = self.hass.states.get(sc_tomorrow)
+                    if st:
+                        solcast_tomorrow_attrs = dict(st.attributes)
+                self._maybe_archive_solcast(now, solcast_today_attrs, solcast_tomorrow_attrs)
+
+                if nordpool_type == NORDPOOL_TYPE_OFFICIAL:
+                    official_data = await self._fetch_official_nordpool_slots()
+                    if official_data and official_data.get("today"):
+                        synthetic_attrs = {
+                            "raw_today": official_data["today"],
+                            "raw_tomorrow": official_data.get("tomorrow", []),
+                        }
+                        price_schedule = self._price_scheduler.compute(
+                            synthetic_attrs, now,
+                            solcast_today_attrs=solcast_today_attrs,
+                            solcast_tomorrow_attrs=solcast_tomorrow_attrs,
+                            price_in_cents=False,
+                        )
+                else:
+                    nordpool_state = self.hass.states.get(nordpool_entity)
+                    if nordpool_state and nordpool_state.attributes:
+                        price_schedule = self._price_scheduler.compute(
+                            nordpool_state.attributes, now,
+                            solcast_today_attrs=solcast_today_attrs,
+                            solcast_tomorrow_attrs=solcast_tomorrow_attrs,
+                            price_in_cents=self._nordpool_price_in_cents(nordpool_state.attributes),
+                        )
+            except Exception as e:
+                _LOGGER.warning("Kunde inte beräkna prisschema: %s", e)
+        return price_schedule
+
+    def _compute_solar_takeover_dt(
+        self, yesterday_kwh: Optional[float], house_load_w: float, solar_w: float,
+    ) -> Optional[datetime]:
+        """Tidpunkt då sol förväntas täcka huslasten.
+
+        Referenslast = gårdagens snitt (stabil, immun mot nattliga spikar).
+        Sök först i dagens prognos (framtida slots), sedan imorgons.
+        Sparar undan det senaste giltiga värdet så att inaktuell Solcast-data
+        inte nollställer takeover-tid mitt i natten.
+        """
+        c = self._config
+        _ref_load_w = (yesterday_kwh / 24.0 * 1000.0) if yesterday_kwh else house_load_w
+        solar_takeover_dt = None
+        _now_for_takeover = datetime.now(timezone.utc)
+        for _sc_key in (CONF_SOLCAST_TODAY_DETAILED, CONF_SOLCAST_TODAY, CONF_SOLCAST_TOMORROW):
+            _sc_entity = c.get(_sc_key)
+            if not _sc_entity:
+                continue
+            _sc_st = self.hass.states.get(_sc_entity)
+            if not _sc_st:
+                continue
+            for slot in _sc_st.attributes.get("detailedForecast", []):
+                try:
+                    slot_start = datetime.fromisoformat(slot["period_start"])
+                    if slot_start.tzinfo is None:
+                        slot_start = slot_start.replace(tzinfo=timezone.utc)
+                    if slot_start <= _now_for_takeover:
+                        continue
+                    if slot.get("pv_estimate10", 0.0) * 1000.0 >= _ref_load_w:
+                        solar_takeover_dt = slot_start
+                        break
+                except Exception:
+                    pass
+            if solar_takeover_dt is not None:
+                break
+
+        # Nollställ sparat värde när sol producerar (nytt dygn börjar)
+        if solar_w > 200:
+            self._saved_solar_takeover_dt = None
+
+        if solar_takeover_dt is not None:
+            self._saved_solar_takeover_dt = solar_takeover_dt
+        elif self._saved_solar_takeover_dt is not None:
+            # Solcast inaktuell – återanvänd senast kända takeover-tid
+            solar_takeover_dt = self._saved_solar_takeover_dt
+            _LOGGER.debug("solar_takeover_dt: Solcast inaktuell, återanvänder sparat värde %s", solar_takeover_dt)
+        if solar_takeover_dt is None and (sun_rising := self._get_sun_datetime("next_rising")):
+            solar_takeover_dt = sun_rising + timedelta(hours=3)
+            _LOGGER.debug("solar_takeover_dt: fallback soluppgång+3h → %s", solar_takeover_dt)
+        return solar_takeover_dt
+
+    def _read_outdoor_temps(self, now: datetime) -> tuple[Optional[float], Optional[float]]:
+        """(momentan utetemp, temperatur till förbrukningsmodellen).
+
+        Dämpad (utjämnad) utetemp är en bättre proxy för värmebehov än
+        ett eget dygnsmedel av momentana avläsningar (se
+        docs/forbrukningsanalys.md) – används direkt om konfigurerad,
+        annars faller vi tillbaka på det gamla rullande-medel-beteendet.
+        Momentanvärdet behövs alltid för state.outdoor_temp_c - oavsett om
+        den dämpade sensorn används för modellen eller ej. Läses därför
+        okonditionerat, inte bara inuti fallback-grenen.
+        """
+        c = self._config
+        outdoor_temp: Optional[float] = None
+        temp_entity = c.get(CONF_OUTDOOR_TEMP_ENTITY)
+        if temp_entity:
+            val = self._get_state_float(temp_entity)
+            if val != 0.0 or self.hass.states.get(temp_entity) is not None:
+                outdoor_temp = val
+
+        damped_temp_entity = c.get(CONF_DAMPED_OUTDOOR_TEMP_ENTITY)
+        temp_for_model: Optional[float] = None
+        if damped_temp_entity:
+            val = self._get_state_float(damped_temp_entity)
+            if val != 0.0 or self.hass.states.get(damped_temp_entity) is not None:
+                temp_for_model = val
+
+        if temp_for_model is None:
+            # Bygg upp rullande dygnsmedeltemperatur.
+            # Modellen är kalibrerad mot dygnsmedeltemp, inte ögonblicksvärde.
+            if outdoor_temp is not None:
+                today_str = now.strftime("%Y-%m-%d")
+                if today_str != self._temp_sample_date:
+                    # Nytt dygn – lås in gårdagens medelvärde och nollställ
+                    if self._temp_samples:
+                        self._yesterday_avg_temp = sum(self._temp_samples) / len(self._temp_samples)
+                        _LOGGER.debug(
+                            "Temperaturmedel för %s: %.1f °C (%d mätningar)",
+                            self._temp_sample_date, self._yesterday_avg_temp, len(self._temp_samples),
+                        )
+                    self._temp_samples = []
+                    self._temp_sample_date = today_str
+                self._temp_samples.append(outdoor_temp)
+
+            # Välj temperaturindata: gårdagens medel om tillgängligt, annars aktuell
+            temp_for_model = self._yesterday_avg_temp if self._yesterday_avg_temp is not None else outdoor_temp
+        return outdoor_temp, temp_for_model
+
+    def _predict_daily_kwh(self, temp_for_model: Optional[float], disinfecting_active: bool) -> float:
+        c = self._config
+        predicted_daily_kwh = 0.0
+        if temp_for_model is not None:
+            t_bal = float(c.get(CONF_HEAT_BALANCE_TEMP, DEFAULT_HEAT_BALANCE_TEMP))
+            k     = float(c.get(CONF_HEAT_FACTOR_KWH_DD, DEFAULT_HEAT_FACTOR_KWH_DD))
+            base  = float(c.get(CONF_BASE_DHW_KWH, DEFAULT_BASE_DHW_KWH))
+            predicted_daily_kwh = base + k * max(0.0, t_bal - temp_for_model)
+            if disinfecting_active:
+                extra = float(c.get(CONF_DISINFECTING_EXTRA_KWH, DEFAULT_DISINFECTING_EXTRA_KWH))
+                predicted_daily_kwh += extra
+        return predicted_daily_kwh
+
+    def _update_consumption_trackers(
+        self,
+        now: datetime,
+        yesterday_kwh: Optional[float],
+        outdoor_temp: Optional[float],
+        legionella_switch_on: Optional[bool],
+    ) -> None:
+        """Dygnsförbrukning netto exkl. dump och elpatronens baslinje."""
+        c = self._config
+        # 7-dygns rullande dygnsförbrukning, netto exkl. "dump" – elpatronenergi
+        # UTANFÖR ett legionella-desinficeringsfönster (v1.0 steg 1B). Grindar
+        # på elpatronens EGNA status/nivå (fångar pannans egen PV-logik och
+        # manuella körningar, inte bara SEM:s kommenderade extra-varmvatten),
+        # och på den RIKTIGA desinficeringsswitchen med 45 minuters eftersläng
+        # (EMS-ESP rapporterar av något innan uppvärmningen faktiskt stannar) –
+        # inte en antagen veckodag. auxheaterlevel är en effektnivå i procent av
+        # elpatronens märkeffekt (regression: 8,83 kW, 22 dygns data).
+        auxheater_status = self._get_state_tristate(c.get(CONF_AUXHEATER_STATUS_ENTITY))
+        auxheater_level_val = self._get_state_float(c.get(CONF_AUXHEATER_LEVEL_ENTITY), default=None)
+        auxheater_rated_kw = float(c.get(CONF_AUXHEATER_RATED_KW, DEFAULT_AUXHEATER_RATED_KW))
+        today_str = now.strftime("%Y-%m-%d")
+        if today_str != self._daily_consumption_date:
+            if self._daily_consumption_date and yesterday_kwh is not None:
+                net_kwh = max(0.0, yesterday_kwh - self._dump_energy_today_kwh)
+                self._daily_consumption_history.append({
+                    "date": self._daily_consumption_date,
+                    "total_kwh": round(yesterday_kwh, 3),
+                    "dump_kwh": round(self._dump_energy_today_kwh, 3),
+                    "net_kwh": round(net_kwh, 3),
+                    "mean_temp_c": (
+                        round(self._outdoor_temp_day_sum / self._outdoor_temp_day_n, 2)
+                        if self._outdoor_temp_day_n else None
+                    ),
+                })
+                self._daily_consumption_history = self._daily_consumption_history[-7:]
+                self.hass.async_create_task(self._save_daily_consumption_store())
+                _LOGGER.info(
+                    "Dygnsförbrukning %s: totalt %.1f kWh, dump %.1f kWh, netto %.1f kWh",
+                    self._daily_consumption_date, yesterday_kwh, self._dump_energy_today_kwh, net_kwh,
+                )
+            self._dump_energy_today_kwh = 0.0
+            self._daily_consumption_date = today_str
+            self._dump_last_update = now
+            self._outdoor_temp_day_sum = 0.0
+            self._outdoor_temp_day_n = 0
+        if outdoor_temp is not None:
+            self._outdoor_temp_day_sum += outdoor_temp
+            self._outdoor_temp_day_n += 1
+
+        if self._dump_last_update is not None:
+            _dt_h = (now - self._dump_last_update).total_seconds() / 3600.0
+            # Övre gräns (30 min) skyddar mot felaktiga hopp efter en omstart
+            # eller ett långt pollningsglapp. Oläsbar elpatron-status/nivå
+            # hoppar över cykeln helt (räknas varken som dump eller normal
+            # förbrukning just den cykeln) istället för att tolkas som 0 –
+            # samma princip som P3-2-fixen.
+            if (
+                auxheater_status is True
+                and auxheater_level_val is not None
+                and 0.0 < _dt_h < 0.5
+            ):
+                in_disinfection_window = (
+                    legionella_switch_on is not False  # True ELLER okänt (oklart -> obligatorisk, säkrare riktning)
+                    or (
+                        self._legionella_last_on_time is not None
+                        and now - self._legionella_last_on_time <= timedelta(minutes=45)
+                    )
+                )
+                if not in_disinfection_window:
+                    auxheater_power_w = auxheater_level_val / 100.0 * auxheater_rated_kw * 1000.0
+                    self._dump_energy_today_kwh += auxheater_power_w / 1000.0 * _dt_h
+        self._dump_last_update = now
+
+        # Steg 7 punkt 2-baslinje: elpatron-/eltillskottsaktivitet totalt,
+        # OBEROENDE av dygnsförbrukningens legionella-undantag ovan (annat
+        # syfte - se kommentaren vid store-deklarationen i __init__). Ingen
+        # auxheater_status-koppling (den CONF:en är ofta okonfigurerad,
+        # som här) - auxheater_level_val > 0 räcker som "på"-signal.
+        if today_str != self._heating_backup_date:
+            if self._heating_backup_date:
+                self._heating_backup_history.append({
+                    "date": self._heating_backup_date,
+                    "aux_heat_on_hours": round(self._aux_heat_on_seconds_today / 3600.0, 2),
+                    "aux_heat_energy_kwh": round(self._aux_heat_energy_today_kwh, 3),
+                })
+                self._heating_backup_history = self._heating_backup_history[-60:]
+                self.hass.async_create_task(self._save_heating_backup_store())
+            self._aux_heat_on_seconds_today = 0.0
+            self._aux_heat_energy_today_kwh = 0.0
+            self._heating_backup_date = today_str
+            self._heating_backup_last_update = now
+
+        if self._heating_backup_last_update is not None:
+            _hb_dt_h = (now - self._heating_backup_last_update).total_seconds() / 3600.0
+            if auxheater_level_val is not None and 0.0 < _hb_dt_h < 0.5 and auxheater_level_val > 0.0:
+                self._aux_heat_on_seconds_today += _hb_dt_h * 3600.0
+                aux_power_w = auxheater_level_val / 100.0 * auxheater_rated_kw * 1000.0
+                self._aux_heat_energy_today_kwh += aux_power_w / 1000.0 * _hb_dt_h
+        self._heating_backup_last_update = now
+
+    def _build_energy_state(
+        self,
+        now: datetime,
+        *,
+        solar_w: float,
+        battery_pwr_w: float,
+        chargers: list,
+        grid_l1: float,
+        grid_l2: float,
+        grid_l3: float,
+        house_load_w: float,
+        house_load_avg_w: Optional[float],
+        hot_water_temp: Optional[float],
+        legionella_active: bool,
+        spot_price: float,
+        buy_price: float,
+        sell_price: float,
+        price_schedule,
+        yesterday_kwh: Optional[float],
+        outdoor_temp: Optional[float],
+        disinfecting_active: bool,
+        predicted_daily_kwh: float,
+        solar_takeover_dt: Optional[datetime],
+    ) -> EnergyState:
+        c = self._config
+        return EnergyState(
+            solar_power_w=solar_w,
+            solar_forecast_today_kwh=self._get_state_float(c.get(CONF_SOLCAST_TODAY)),
+            solar_forecast_tomorrow_kwh=self._get_state_float(c.get(CONF_SOLCAST_TOMORROW)),
+            # 0 om ingen strypningsentitet konfigurerad - stänger av P4-2 steg 5 helt
+            # (se _auto_mode: "if remaining_w > 100 and state.inverter_rated_kw > 0").
+            inverter_rated_kw=(
+                float(c.get(CONF_SOLAR_INVERTER_RATED_KW, DEFAULT_SOLAR_INVERTER_RATED_KW))
+                if c.get(CONF_SOLAR_CURTAILMENT_ENTITY) else 0.0
+            ),
+
+            battery_soc_pct=self._get_state_float(c.get(CONF_BATTERY_SOC), default=50.0),
+            battery_power_w=battery_pwr_w,
+            battery_capacity_kwh=float(c.get(CONF_BATTERY_CAPACITY_KWH, 10.0)),
+            battery_max_power_kw=float(c.get(CONF_BATTERY_MAX_POWER_KW, 5.0)),
+            battery_ac_discharge_energy_kwh=self._get_state_float(
+                c.get(CONF_BATTERY_AC_DISCHARGE_ENERGY_ENTITY), default=None,
+            ),
+            battery_ac_charge_energy_kwh=self._get_state_float(
+                c.get(CONF_BATTERY_AC_CHARGE_ENERGY_ENTITY), default=None,
+            ),
+
+            chargers=chargers,
+
+            heat_pump_power_w=self._get_state_float(c.get(CONF_HEAT_PUMP_POWER)),
+            heat_pump_phase=c.get(CONF_HEAT_PUMP_PHASE, DEFAULT_HEAT_PUMP_PHASE),
+            extra_hot_water_on=self._get_state_bool(c.get(CONF_HEAT_PUMP_EXTRA_HOT_WATER)),
+            extra_hot_water_locked_on=self._extra_hot_water_locked(now),
+            heat_pump_phase_current_a=self._get_heat_pump_phase_currents(),
+            heat_pump_patron_phases=c.get(CONF_HEAT_PUMP_PATRON_PHASES, DEFAULT_HEAT_PUMP_PATRON_PHASES),
+            heat_pump_patron_power_kw=float(c.get(CONF_HEAT_PUMP_PATRON_POWER_KW, DEFAULT_HEAT_PUMP_PATRON_POWER_KW)),
+            boiler_pvmaxcomp_max_kw=float(c.get(CONF_BOILER_PVMAXCOMP_MAX_KW, DEFAULT_BOILER_PVMAXCOMP_MAX_KW)),
+
+            legionella_active=legionella_active,
+
+            grid_power_l1=grid_l1,
+            grid_power_l2=grid_l2,
+            grid_power_l3=grid_l3,
+            grid_current_l1=self._get_state_float(c.get(CONF_GRID_CURRENT_L1)),
+            grid_current_l2=self._get_state_float(c.get(CONF_GRID_CURRENT_L2)),
+            grid_current_l3=self._get_state_float(c.get(CONF_GRID_CURRENT_L3)),
+
+            house_load_w=house_load_w,
+            house_load_avg_w=house_load_avg_w,
+            hot_water_temp_c=hot_water_temp,
+            extra_hot_water_max_temp=float(c.get(CONF_EXTRA_HOT_WATER_MAX_TEMP, DEFAULT_EXTRA_HOT_WATER_MAX_TEMP)),
+            extra_hot_water_min_temp=float(c.get(CONF_EXTRA_HOT_WATER_MIN_TEMP, DEFAULT_EXTRA_HOT_WATER_MIN_TEMP)),
+
+            spot_price_sek_kwh=spot_price,
+            buy_price_sek_kwh=buy_price,
+            sell_price_sek_kwh=sell_price,
+
+            operating_mode=self.operating_mode,
+            now=now,
+            price_schedule=price_schedule,
+            yesterday_consumption_kwh=yesterday_kwh,
+            rolling_consumption_kwh=self._get_rolling_consumption_kwh(),
+            outdoor_temp_c=outdoor_temp,
+            avg_temp_yesterday_c=self._yesterday_avg_temp,
+            disinfecting_active=disinfecting_active,
+            predicted_daily_kwh=predicted_daily_kwh,
+            solar_takeover_dt=solar_takeover_dt,
+        )
+
+    async def _maybe_rebuild_plan(
+        self, now: datetime, state: EnergyState, price_schedule, pv_production_ratio: float,
+    ) -> None:
+        """Bygg om dag-framåt-planen när den gått ut eller indata ändrats."""
+        c = self._config
+        # Direkt efter omstart saknar Sonnen-sensorn värde och SOC faller tillbaka på 50 %;
+        # en plan byggd på det låg kvar i 15 min (9/11: V 6,20 kr med batteriet på 99 %).
+        soc_known = self._get_state_float(c.get(CONF_BATTERY_SOC), default=None) is not None
+        if not (price_schedule and soc_known):
+            return
+        ps_sig = (
+            len(price_schedule.slots),
+            price_schedule.slots[0].start if price_schedule.slots else None,
+            price_schedule.slots[-1].start if price_schedule.slots else None,
+        )
+        plan_expired = self._day_plan is None or now >= self._day_plan.valid_until
+        # Planen byggs också om när Legionellas fönster ändras (valt,
+        # startat, klart) – patronen tar fasutrymmet DP annars laddar i.
+        legionella_window = self._legionella.planned_window
+        # Ny snötäckning (eller fri igen) ska slå igenom direkt, inte efter 15 min.
+        snow_sig = (self._snow.covered, round(self._snow.ratio * 20) / 20)
+        if not (plan_expired or ps_sig != self._last_plan_ps_sig
+                or legionella_window != self._plan_legionella_window
+                or snow_sig != self._plan_snow_sig):
+            return
+        self._plan_legionella_window = legionella_window
+        self._plan_snow_sig = snow_sig
+        known_loads = []
+        if legionella_window is not None:
+            known_loads.append((
+                legionella_window[0], legionella_window[1],
+                float(c.get(CONF_HEAT_PUMP_PATRON_POWER_KW, DEFAULT_HEAT_PUMP_PATRON_POWER_KW)),
+                tuple(c.get(CONF_HEAT_PUMP_PATRON_PHASES, DEFAULT_HEAT_PUMP_PATRON_PHASES)),
+            ))
+        try:
+            # EV-marginal: flat buffert om NÅGON laddare har en vald
+            # bil under sitt SOC-mål och sol inte räcker idag/imorgon
+            # (lågsol/vinterscenario – annars sköts laddningen av
+            # solöverskottet, ingen extra reserv behövs).
+            _low_solar_today_ev = (
+                state.solar_forecast_today_kwh > 0
+                and state.solar_forecast_today_kwh < DEFAULT_CHEAP_CHARGE_MAX_SOLAR_KWH
+            )
+            _low_solar_tomorrow_ev = state.solar_forecast_tomorrow_kwh < DEFAULT_CHEAP_CHARGE_MAX_SOLAR_KWH
+            _ev_needs_charge = any(
+                ch.connected and ch.active_car_name != NO_CAR_SELECTED
+                and (ch.soc_pct is None or ch.soc_pct < ch.soc_target)
+                for ch in state.chargers
+            )
+            ev_reserve_margin_kwh = (
+                float(c.get(CONF_EV_RESERVE_MARGIN_KWH, DEFAULT_EV_RESERVE_MARGIN_KWH))
+                if _ev_needs_charge and (_low_solar_today_ev or _low_solar_tomorrow_ev)
+                else 0.0
+            )
+            await self._update_forecast_temps()
+            self._solar_factors = solar_factors(
+                self._snow, dt_util.as_local(now).date(), self._forecast_days_by_date,
+            )
+            _tomorrow = dt_util.as_local(now).date() + timedelta(days=1)
+            self._day_plan_levels = calibrated_daily_levels(
+                self._daily_consumption_history, now.date(), self._forecast_mean_temp_by_date,
+            ) or {}
+            _ev_demand, self._plan_ev_charger_name = self._plan_ev_demand(state, now)
+            _t0 = time.monotonic()
+            self._day_plan = await self.hass.async_add_executor_job(functools.partial(
+                self._dp_planner.build_plan,
+                now=now,
+                battery_soc_pct=state.battery_soc_pct,
+                battery_capacity_kwh=state.battery_capacity_kwh,
+                battery_max_power_kw=state.battery_max_power_kw,
+                ps=price_schedule,
+                predicted_daily_kwh=state.predicted_daily_kwh,
+                solar_forecast_tomorrow_kwh=state.solar_forecast_tomorrow_kwh
+                * self._solar_factors.get(_tomorrow, 1.0),
+                solar_takeover_dt=state.solar_takeover_dt,
+                house_load_w=state.house_load_w,
+                pv_production_ratio=pv_production_ratio,
+                yesterday_consumption_kwh=state.yesterday_consumption_kwh,
+                house_load_avg_w=state.house_load_avg_w,
+                ev_reserve_margin_kwh=ev_reserve_margin_kwh,
+                rolling_consumption_kwh=state.rolling_consumption_kwh,
+                load_shape_p50=self._get_load_shape(0.5),
+                daily_load_kwh_by_date=self._day_plan_levels or None,
+                known_loads=known_loads,
+                ev_demand=_ev_demand,
+                phase_limit_a=self._controller.max_current_effective,
+                grid_voltage=self._controller.voltage,
+                solar_factor_by_date=self._solar_factors or None,
+            ))
+            self._last_plan_ps_sig = ps_sig
+            _LOGGER.info(
+                "Plan (DP) byggd på %.0f ms: %s",
+                (time.monotonic() - _t0) * 1000.0, self._day_plan.notes,
+            )
+            self._maybe_log_plan(now, state, price_schedule)
+        except Exception as _plan_err:
+            _LOGGER.warning("Plan (DP): kunde inte byggas: %s", _plan_err)
+
+    def _apply_active_plan(self, now: datetime, state: EnergyState) -> Optional[DayPlan]:
+        """Planen om den är färsk nog, med aktuell slot inskriven i state."""
+        active_plan = plan_if_fresh(self._day_plan, now)
+        if (active_plan is None) != self._plan_stale and self._day_plan is not None:
+            if active_plan is None:
+                _LOGGER.warning("Planen är för gammal – styr utan plan tills en ny byggs")
+            else:
+                _LOGGER.info("Ny plan – exekutorn följer planen igen")
+        self._plan_stale = active_plan is None and self._day_plan is not None
+        if active_plan:
+            _cs = active_plan.slot_at(now)
+            state.plan_action = _cs.action if _cs else None
+            state.plan_export_floor_kwh = active_plan.export_floor_kwh
+            state.plan_marginal_value_charge_sek_kwh = active_plan.marginal_value_charge_sek_kwh
+            # Bilens nätladdning kommer bara från planen (B5.2/B5.4.1).
+            _ev_cs = _cs if self._plan_ev_charger_name else None
+            if _ev_cs is not None:
+                state.plan_ev_charge_w = _ev_cs.ev_charge_w
+                state.plan_ev_charger_name = self._plan_ev_charger_name
+        return active_plan
+
+    async def _decide_and_execute(
+        self,
+        now: datetime,
+        state: EnergyState,
+        active_plan: Optional[DayPlan],
+        solar_surplus_w: float,
+        legionella_active: bool,
+        legionella_reason: str,
+    ) -> ControlDecision:
+        decision = self._controller.compute(state)
+        self._last_decision = decision
+
+        # Plan-executor: enda skrivställe för batteriets börvärden när en
+        # plan finns (P2-5). Delad metod med backtest-simulatorn – se
+        # EnergyController.apply_plan_executor() för hela resonemanget.
+        decision = self._controller.apply_plan_executor(
+            active_plan, self.operating_mode, state, decision, now, solar_surplus_w,
+        )
+        self._last_decision = decision
+
+        if legionella_active:
+            decision.reason = legionella_reason + " | " + decision.reason
+
+        # Applicera minimitid-spärr på extra varmvatten innan exekvering
+        self._apply_extra_hot_water_min_runtime(decision, now)
+
+        # Skicka HA-notifieringar för laddare utan bilval
+        if decision.chargers_needing_selection:
+            await self._notify_car_selection_needed(decision.chargers_needing_selection)
+
+        await self._check_battery_operating_mode()
+        # Manual: EnergyController.compute() returnerar en tom ControlDecision
+        # (alla fält på sitt default-värde: 0 W, enable=False) för att signalera
+        # "inga beslut fattas" - men _execute_decision() skriver blint det den
+        # får. Utan denna spärr skrevs den tomma decisionen till Sonnen/laddare/
+        # varmvatten varje cykel, vilket i praktiken nollställde/stängde av allt
+        # brukaren just då försökte styra manuellt - motsatsen till manual-lägets
+        # syfte (CLAUDE.md: "används när du vill styra ... manuellt").
+        if self.operating_mode != MODE_MANUAL:
+            await self._execute_decision(state, decision, now)
+        return decision
+
+    def _coordinator_data(
+        self,
+        state: EnergyState,
+        decision: ControlDecision,
+        price_schedule,
+        solar_surplus_w: float,
+        legionella_active: bool,
+        legionella_reason: str,
+        pv_production_ratio: float,
+    ) -> dict:
+        c = self._config
+        return {
+            "state": state,
+            "decision": decision,
+            "buy_price": state.buy_price_sek_kwh,
+            "sell_price": state.sell_price_sek_kwh,
+            "spot_price": state.spot_price_sek_kwh,
+            "house_load_w": state.house_load_w,
+            "solar_power_w": state.solar_power_w,
+            "solar_surplus_w": solar_surplus_w,
+            "ev_total_power_w": sum(ch.power_w for ch in state.chargers),
+            "battery_soc_pct": state.battery_soc_pct,
+            "battery_min_soc": float(c.get(CONF_BATTERY_MIN_SOC, DEFAULT_BATTERY_MIN_SOC)),
+            "battery_max_power_kw": state.battery_max_power_kw,
+            "legionella_active": legionella_active,
+            "legionella_last_run": self._legionella.last_run,
+            "legionella_days_since": self._legionella.days_since_last_run,
+            "legionella_next_due": self._legionella.next_due(),
+            "legionella_reason": legionella_reason,
+            "chargers_needing_selection": decision.chargers_needing_selection,
+            "price_schedule": price_schedule,
+            "yesterday_consumption_kwh": state.yesterday_consumption_kwh,
+            "negative_slots_ahead": price_schedule.negative_slots_ahead if price_schedule else 0,
+            "best_discharge_price": price_schedule.best_discharge_slot.buy_sek if price_schedule and price_schedule.best_discharge_slot else None,
+            "best_charge_price": price_schedule.best_charge_slot.buy_sek if price_schedule and price_schedule.best_charge_slot else None,
+            "solar_next_2h_kwh": price_schedule.solar_next_2h_kwh if price_schedule else 0.0,
+            "solar_next_4h_kwh": price_schedule.solar_next_4h_kwh if price_schedule else 0.0,
+            "solar_next_8h_kwh": price_schedule.solar_next_8h_kwh if price_schedule else 0.0,
+            "peak_solar_kw_next_8h": price_schedule.peak_solar_kw_next_8h if price_schedule else 0.0,
+            "hours_to_solar_peak": price_schedule.hours_to_solar_peak if price_schedule else 0.0,
+            "should_wait_for_solar": price_schedule.should_wait_for_solar if price_schedule else False,
+            "day_plan": self._day_plan,
+            "pv_production_ratio": pv_production_ratio,
+            "daily_savings": self._savings.today_summary(),
+            "daily_savings_history": self._savings.history,
+        }
 
     async def _update_forecast_temps(self) -> None:
         """Fyller _forecast_mean_temp_by_date ur väderentitetens dygnsprognos –
