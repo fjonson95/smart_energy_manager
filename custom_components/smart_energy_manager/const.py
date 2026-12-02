@@ -127,6 +127,11 @@ CONF_LEGIONELLA_LAST_RUN = "legionella_last_run"
 DEFAULT_MAX_CURRENT = 20
 DEFAULT_MAX_EXPORT_W = 14000.0     # Växelriktarens AC-exportgräns (skilt från fasströmsgränsen)
 DEFAULT_PHASE_CURRENT_MARGIN = 2.0  # A – marginal mot fasgränsen (trög 30s-reglering + Sonnen-fördröjning)
+# Batteriladdningen får öka högst så här fort (1 500 W per 30 s-cykel ≈ 2,2 A per fas).
+# Sonnen tappar ibland laddningen till 0 W på egen hand; fasskyddet räknar då med
+# senaste kommandot och lade hela glappet ovanpå – 0 → 5,9 kW gav 20,2 A på L2
+# (1 dec 2026). Se docs/decisions.md 2026-12-01.
+BATTERY_CHARGE_RAMP_W_PER_S = 50.0
 DEFAULT_GRID_VOLTAGE = 230
 DEFAULT_VAT_RATE = 0.25
 DEFAULT_GRID_FEES = 0.45

@@ -516,6 +516,11 @@ en självförstärkande pendling mellan fullt 8000W och hårt klämt
 värde var 30:e sekund. SEM:s eget kommando är känt med noll
 fördröjning och alltid exakt en cykel gammalt (konsekvent),
 istället för en extern sensor vars ålder varierar oförutsägbart.
+
+Tillägg 2026-12-01: kommandot är fel baslinje när Sonnen inte
+följer det (eget tapp till 0 W). Ökningen begränsas därför av en
+laddramp räknad från min(kommando, återläsning) – se posten
+2026-12-01 nedan.
 ```
 
 #### C10 – Fasminnet uppdateras en gång per cykel
@@ -937,3 +942,25 @@ Kvällspriset (16–21) låg minst 0,5 kr över återhämtningstimmarna (21–24
 **Underlag:** HANDOFF 5.5 – funktionen hade vuxit till 560 rader (efter C1) med tio jobb i följd. Ordningen och alla sidoeffekter (Store-skrivningar, `_legionella_last_on_time`, temperaturmedel, dumpintegration) är oförändrade; varje steg är flyttat ordagrant till en egen metod. Huvudfunktionen är ~90 rader.
 
 **Verifiering:** koordinatorn har inga enhetstester och backtesten går inte genom den, så gammal (HEAD) och ny koordinator kördes sida vid sida med en påhittad HA (MagicMock-hass, fasta sensorvärden, fyra cykler à 30 s per scenario) och jämfördes på EnergyState, ControlDecision, planens slots och alla tjänsteanrop. Sex scenarier: kväll med urladdningsplan, natt (idle → nätladdning), dag med 4,5 kW sol, Legionella på, kväll där exekutorn laddar ur 2 400 W, natt där den nätladdar 7 814 W. Alla identiska. Skriptet (`c2_smoke.py`) låg i sessionens scratchpad och är inte incheckat.
+
+## 2026-12-01 – Fasskyddet: laddramp efter Sonnens tapp (0.9.90)
+
+**Underlag – 10 dygn (21 nov–1 dec), timmar med någon fas > 17 A:** 19 timmar. 13 under nätladdning (6 av dem > 20 A), 5 utan batteriladdning (huset och värmepumpen själva, bl.a. 24,8 A 29 nov 17:00), 1 med delvis laddning (24,0 A 22 nov 08:00, G0-testet).
+
+**Natten till 1 dec, sampel för sampel (00:15–03:13):** Sonnen följde kommandot väl (408 laddsampel, 1,2 % mer än 500 W från kommandot) men släppte laddningen till 0 W på egen hand tre gånger: 00:15:31, 00:41:10 och ~01:04. Kommandot är baslinjen i fasberäkningen (C09), så fasskyddet trodde att ~3 kW gick, såg L2 falla till 10,7 A och lade hela glappet ovanpå:
+
+| Tid | Kommando | Sonnen | L2 |
+|---|---|---|---|
+| 00:40:54 | 2 967 W | −3 033 W | 15,1 A |
+| 00:41:10 | – | 0 W (eget tapp) | 10,7 A |
+| 00:41:24 | 5 934 W | 0 → −5 936 W | |
+| 00:41:40 | | −5 936 W | 20,2 A |
+| 00:41:54 | 3 105 W | | 19,1 A |
+
+Tappet ~01:04 gav samma hopp (0 → 7,6 kW) men med lägre värmepumpslast (L2 16,2 A). Topparna 00:23–00:25 (17,1–17,3 A) kom med batteriet stilla – värmepumpen (`ivt_phase_a` 15–16 A) och huset; SEM har då inget att strypa på L2. Laddentiteten bytte värde 00:41:01 (3 036) utan att SEM skrev, nio sekunder före tappet – orsaken till tappen ligger i Sonnen eller dess HA-integration och är inte utredd.
+
+**Beslut:** laddningen får öka högst 50 W/s (1 500 W per 30 s-cykel) från min(senaste kommandot, Sonnens återläsning). Återläsningen kan bara bromsa ökningen, aldrig räknas in i fasbelastningen, så C09:s pendling (släpande sensor gav dubbelräkning) kommer inte tillbaka. Sänkningar sker direkt. Första anropet efter start saknar tidsbas och begränsas inte. Tappen loggas på info ("Sonnen laddar inte trots kommando …") för att kunna räknas.
+
+**Förkastat:** större fasmarginal än 2 A – kostar ~690 W laddeffekt per ampere varje natt och hjälper inte mot toppar som huset och värmepumpen ger själva.
+
+**Mätbarhet:** backtesten går i 15-minuterssteg (rampen tillåter 45 kW per steg) och påverkas inte; utvärderas live på antalet varningar och toppar > 17 A under nätladdning.

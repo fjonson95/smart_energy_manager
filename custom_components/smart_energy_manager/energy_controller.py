@@ -21,7 +21,7 @@ from .const import (
     MODE_FORCE_CHARGE_BATTERY, MODE_MANUAL,
     DEFAULT_HEAT_PUMP_PHASE, DEFAULT_HEAT_PUMP_PATRON_PHASES,
     DEFAULT_HEAT_PUMP_PATRON_POWER_KW,
-    DEFAULT_MAX_EXPORT_W, DEFAULT_PHASE_CURRENT_MARGIN,
+    DEFAULT_MAX_EXPORT_W, DEFAULT_PHASE_CURRENT_MARGIN, BATTERY_CHARGE_RAMP_W_PER_S,
     DEFAULT_BOILER_PVMAXCOMP_MAX_KW,
     DHW_COMPRESSOR_MAX_TANK_TEMP_C, DHW_COMPRESSOR_POWER_KW,
     HEAT_PUMP_DHW_COP, DUMP_HARD_STOP_SURPLUS_RATIO,
@@ -376,6 +376,8 @@ class EnergyController:
         # oregelbundet (30-180s, ej synkat med SEM:s 30s-cykel) - se
         # kommentaren i _apply_phase_limits() för hela resonemanget.
         self._last_battery_command_w: float = 0.0
+        self._prev_battery_command_w: float = 0.0
+        self._last_phase_limit_at: Optional[datetime] = None
 
     # ── Publik ingångspunkt ───────────────────────────────────────────
 
@@ -890,6 +892,31 @@ class EnergyController:
         # normal drift (18 nov 2026: 38 varningar med L2 i snitt 15,0–15,2 A).
         measured_a = {ph: abs(w) / self.voltage for ph, w in loads.items()}
 
+        # Sonnen kan stå på 0 W fast kommandot är flera kW (egna tapp, 1 dec 2026).
+        # Fasberäkningen nedan utgår från kommandot (C09) och skulle då lägga hela
+        # glappet ovanpå. Ökningen räknas därför från det lägsta av kommandot och
+        # Sonnens egen återläsning; den släpande sensorn kan bara bromsa, aldrig
+        # höja. Första anropet efter start saknar tidsbas och begränsas inte.
+        actual_charge_w = max(0.0, state.battery_power_w)
+        if (self._last_battery_command_w > 1000.0 and self._prev_battery_command_w > 1000.0
+                and actual_charge_w < 50.0 and update_memory):
+            _LOGGER.info(
+                "Sonnen laddar inte trots kommando %.0f W (återläsning %.0f W)",
+                self._last_battery_command_w, state.battery_power_w,
+            )
+        if (decision.battery_charge_power_w > 0.0 and self._last_phase_limit_at is not None
+                and state.now is not None):
+            elapsed_s = max(0.0, (state.now - self._last_phase_limit_at).total_seconds())
+            ramp_ref_w = min(max(0.0, self._last_battery_command_w), actual_charge_w)
+            max_charge_w = ramp_ref_w + BATTERY_CHARGE_RAMP_W_PER_S * elapsed_s
+            if decision.battery_charge_power_w > max_charge_w:
+                _LOGGER.debug(
+                    "Laddrampen: %.0f W → %.0f W (kommando %.0f W, Sonnen %.0f W, %.0f s)",
+                    decision.battery_charge_power_w, max_charge_w,
+                    self._last_battery_command_w, actual_charge_w, elapsed_s,
+                )
+                decision.battery_charge_power_w = max_charge_w
+
         # Baslinje = SEM:s eget senaste kommando, inte Sonnens fördröjda sensor (pendling 2026-09-14). Se docs/decisions.md C09.
         current_batt_per_phase = self._last_battery_command_w / 3.0  # positiv=laddning, negativ=urladdning
         new_batt_per_phase = (
@@ -1055,7 +1082,10 @@ class EnergyController:
         )
         # Minnet uppdateras bara av cykelns slutgiltiga anrop (pendling 2026-09-14). Se docs/decisions.md C10.
         if update_memory:
+            self._prev_battery_command_w = self._last_battery_command_w
             self._last_battery_command_w = decision.battery_charge_power_w - decision.battery_discharge_power_w
+            if state.now is not None:
+                self._last_phase_limit_at = state.now
         return decision
 
     # ── Hjälpare ──────────────────────────────────────────────────────

@@ -4,6 +4,16 @@ All notable changes to Smart Energy Manager. See [README.md](README.md) for the 
 
 Backtest figures are savings against a house without a battery. From 0.9.81 they are inventory-adjusted (energy left in the battery counts): summer = `testdata/history`, winter = Jan–Apr 2026, "without hindsight" = 27 Oct–10 Nov and 10–14 Nov with real Solcast forecasts.
 
+## 0.9.90 – 2026-12-02 – Phase protection: charge ramp
+
+**Fixed**
+- Battery charging may increase by at most 1,500 W per 30-second cycle, counted from the lower of SEM's last command and what the Sonnen actually reports. On 1 Dec the Sonnen dropped charging to 0 W on its own; the phase protection still assumed the last command was running and ordered 5.9 kW, so charging jumped from 0 to 5.9 kW at once and L2 reached 20.2 A. Reductions still happen immediately, and full charging power is reached in about 2.5 minutes.
+
+**New**
+- An info log line "Sonnen laddar inte trots kommando …" when the Sonnen reports no charging although SEM has ordered more than 1 kW for two cycles, so the dropouts can be counted.
+
+**Verified:** pytest 102 (with and without Home Assistant) · backtests unchanged (summer 212.95 · winter 1 357.69 kr; their 15-minute steps never hit the ramp)
+
 ## 0.9.89 – 2026-11-30 – Phase C2: update cycle split into steps
 
 **Cleaned up**

@@ -4,6 +4,16 @@ Alla nämnvärda ändringar i Smart Energy Manager. Se [README.sv.md](README.sv.
 
 Backtestsiffror är besparing mot ett hus utan batteri. Från 0.9.81 är de lagerjusterade (energin kvar i batteriet räknas med): sommar = `testdata/history`, vinter = jan–apr 2026, "utan facit" = 27 okt–10 nov och 10–14 nov med riktiga Solcast-prognoser.
 
+## 0.9.90 – 2026-12-02 – Fasskyddet: laddramp
+
+**Rättat**
+- Batteriladdningen får öka högst 1 500 W per 30-sekunderscykel, räknat från det lägsta av SEM:s senaste kommando och vad Sonnen faktiskt rapporterar. Den 1 dec tappade Sonnen laddningen till 0 W på egen hand; fasskyddet räknade ändå med att senaste kommandot gick och beordrade 5,9 kW, så laddningen hoppade från 0 till 5,9 kW i ett steg och L2 nådde 20,2 A. Sänkningar sker fortfarande direkt, och full laddeffekt nås på ungefär 2,5 minuter.
+
+**Nytt**
+- En rad i loggen på info-nivå, "Sonnen laddar inte trots kommando …", när Sonnen inte rapporterar någon laddning fast SEM har beordrat mer än 1 kW två cykler i rad, så att tappen går att räkna.
+
+**Verifierat:** pytest 102 (med och utan Home Assistant) · backtest oförändrad (sommar 212,95 · vinter 1 357,69 kr; deras 15-minuterssteg når aldrig rampen)
+
 ## 0.9.89 – 2026-11-30 – Fas C2: uppdateringscykeln uppdelad i steg
 
 **Städat**
