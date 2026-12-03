@@ -964,3 +964,9 @@ Tappet ~01:04 gav samma hopp (0 → 7,6 kW) men med lägre värmepumpslast (L2 1
 **Förkastat:** större fasmarginal än 2 A – kostar ~690 W laddeffekt per ampere varje natt och hjälper inte mot toppar som huset och värmepumpen ger själva.
 
 **Mätbarhet:** backtesten går i 15-minuterssteg (rampen tillåter 45 kW per steg) och påverkas inte; utvärderas live på antalet varningar och toppar > 17 A under nätladdning.
+
+## 2026-12-03 – Fas C3: namnbyten, fas C klar (0.9.91)
+
+`EnergyController._auto_mode` → `_compute_loads` (batteripolicyn är borta sedan B5.4.2; metoden räknar laster, EV, varmvatten och fasskydd) och `apply_plan_executor` → `apply_battery_plan`, enligt HANDOFF fas C. Äldre poster i decisions.md och changelogen behåller de gamla namnen. sensor.py som tabell (HANDOFF "low value, do last") görs inte: risken att `unique_id` eller attribut ändras och historiken i HA tappas väger tyngre än ~500 rader.
+
+Laddrampen (0.9.90) natten 2→3 dec: nätladdning 22:45–00:59, kommandot ökade i steg om högst 1 501 W, inga tapp från Sonnen 22:45–00:15, fasmax L1 12,9 / L2 15,4 / L3 13,9 A. Info-raden om tapp syns inte i HA:s logg med standardnivån (warning).

@@ -1,4 +1,4 @@
-"""Batteriets andel av solöverskottet – samma regel i _auto_mode och exekutorn (B5.4.2).
+"""Batteriets andel av solöverskottet – samma regel i _compute_loads och exekutorn (B5.4.2).
 
 Steg 4:s gamla regel (ladda inte när sälj ≥ 0,80 kr) gav pannans soldriftstak
 (pvmaxcomp) och varmvattendumpen överskott som exekutorn samtidigt laddade

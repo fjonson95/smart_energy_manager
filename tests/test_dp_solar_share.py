@@ -75,7 +75,7 @@ def test_grid_charge_in_economic_peak_stores_real_solar_surplus():
                    export_floor_kwh=2.46, total_exportable_kwh=0.0, expected_revenue_sek=0.0,
                    solar_takeover_dt=None, hourly_load_kw=1.58, slots=[slot])
     ctrl = EnergyController(max_current_per_phase=17, battery_min_soc=8, battery_max_soc=99)
-    out = ctrl.apply_plan_executor(plan, "auto", state, ControlDecision(), now, 2500.0)
+    out = ctrl.apply_battery_plan(plan, "auto", state, ControlDecision(), now, 2500.0)
     assert out.battery_charge_power_w > 2000.0
     assert "economic_peak" not in out.reason
 
@@ -113,7 +113,7 @@ def _solar_charge_run(solar_w, house_w, grid_charge_w, hold_battery, v_charge=2.
                    solar_takeover_dt=None, hourly_load_kw=1.58, slots=[slot],
                    marginal_value_charge_sek_kwh=v_charge)
     ctrl = EnergyController(max_current_per_phase=17, battery_min_soc=8, battery_max_soc=99)
-    return ctrl.apply_plan_executor(plan, "auto", state, ControlDecision(), now,
+    return ctrl.apply_battery_plan(plan, "auto", state, ControlDecision(), now,
                                     max(0.0, solar_w - house_w))
 
 

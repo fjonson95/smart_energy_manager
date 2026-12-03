@@ -36,7 +36,7 @@ def plan_surplus_charge_w(
 ) -> float:
     """Batteriets andel av ett verkligt solöverskott enligt planens kvart (B5.4.2).
 
-    Samma regel i exekutorn och i _auto_mode, så att pannans soldriftstak och
+    Samma regel i exekutorn och i _compute_loads, så att pannans soldriftstak och
     varmvattendumpen bara får det överskott batteriet faktiskt lämnar (steg 4:s
     gamla gissning skilde sig i 107 av 377 sommarkvartar). Laddande kvart tar
     allt, exportkvart inget, övriga lagrar när säljpriset är under planens
@@ -219,7 +219,7 @@ class EnergyState:
     house_load_w: float = 0.0
 
     # Glidande medel (några minuter, satt av coordinatorn) av house_load_w –
-    # bara för kvällsmålets timmar-framåt-projektion i _auto_mode(), som annars
+    # bara för kvällsmålets timmar-framåt-projektion i _compute_loads(), som annars
     # tar en enstaka kokplatta/dusch och antar att den pågår hela natten.
     # None (t.ex. i backtest) faller tillbaka på house_load_w.
     house_load_avg_w: Optional[float] = None
@@ -397,7 +397,7 @@ class EnergyController:
         if state.operating_mode == MODE_FORCE_CHARGE_BATTERY:
             return self._force_charge_battery(state)
 
-        return self._auto_mode(state)
+        return self._compute_loads(state)
 
     # ── Bilvalskontroll ───────────────────────────────────────────────
 
@@ -418,7 +418,7 @@ class EnergyController:
 
     # ── Auto-läge ─────────────────────────────────────────────────────
 
-    def _auto_mode(self, state: EnergyState) -> ControlDecision:
+    def _compute_loads(self, state: EnergyState) -> ControlDecision:
         n = len(state.chargers)
         decision = ControlDecision(
             reason="Auto mode",
@@ -524,7 +524,7 @@ class EnergyController:
             )
 
             self._check_car_selection(state, decision)
-            # update_memory=False: apply_plan_executor() körs alltid efteråt i
+            # update_memory=False: apply_battery_plan() körs alltid efteråt i
             # auto-läge (se dess docstring) och äger det slutgiltiga minnes-
             # skrivandet - annars stör det här preliminära anropet minnet innan
             # det slutgiltiga anropet hinner läsa föregående cykels värde.
@@ -682,7 +682,7 @@ class EnergyController:
             )
 
         # Utan plan: täck husets underskott ur batteriet. Med plan ersätter
-        # exekutorn batteridelen (apply_plan_executor), så texten skrivs bara här.
+        # exekutorn batteridelen (apply_battery_plan), så texten skrivs bara här.
         if (state.plan_action != "export" and decision.battery_charge_power_w == 0.0
                 and solar_w < house_load_w and battery_soc > self.battery_min_soc):
             decision.battery_discharge_power_w = min(batt_max_w, house_load_w - solar_w)
@@ -772,7 +772,7 @@ class EnergyController:
 
         Planen har redan vägt pris mot lagrat värde. Det verkliga överskottet/
         underskottet styr riktningen; hur mycket överskott batteriet tar avgör
-        plan_surplus_charge_w(), samma regel som _auto_mode använder."""
+        plan_surplus_charge_w(), samma regel som _compute_loads använder."""
         buy = state.buy_price_sek_kwh
         sell = state.sell_price_sek_kwh
         v_charge = plan.marginal_value_charge_sek_kwh
@@ -820,7 +820,7 @@ class EnergyController:
         power_w = decision.battery_charge_power_w - decision.battery_discharge_power_w
         decision.reason = f"{ev_reason} | Plan {act}: {what} {power_w:+.0f}W | {slot.reason}"
 
-    def apply_plan_executor(
+    def apply_battery_plan(
         self,
         day_plan: Optional["DayPlan"],
         operating_mode: str,

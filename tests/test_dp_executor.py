@@ -37,7 +37,7 @@ def _run(action, target_w, *, solar_w, house_w, buy=2.93, sell=1.66, soc=50.0, v
                    solar_takeover_dt=None, hourly_load_kw=1.5, slots=[slot],
                    marginal_value_charge_sek_kwh=v_charge)
     ctrl = EnergyController(max_current_per_phase=25, battery_min_soc=8, battery_max_soc=99)
-    return ctrl.apply_plan_executor(plan, "auto", state, ControlDecision(), NOW,
+    return ctrl.apply_battery_plan(plan, "auto", state, ControlDecision(), NOW,
                                     max(0.0, solar_w - house_w))
 
 

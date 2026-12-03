@@ -4,6 +4,13 @@ All notable changes to Smart Energy Manager. See [README.md](README.md) for the 
 
 Backtest figures are savings against a house without a battery. From 0.9.81 they are inventory-adjusted (energy left in the battery counts): summer = `testdata/history`, winter = Jan–Apr 2026, "without hindsight" = 27 Oct–10 Nov and 10–14 Nov with real Solcast forecasts.
 
+## 0.9.91 – 2026-12-03 – Phase C3: clearer names
+
+**Cleaned up**
+- `EnergyController._auto_mode` is renamed `_compute_loads`, since it no longer decides the battery, and `apply_plan_executor` is renamed `apply_battery_plan`. The backtest, the tests and CLAUDE.md use the new names. Behaviour is unchanged. This completes phase C.
+
+**Verified:** pytest 102 (with and without Home Assistant) · backtests unchanged (summer 212.95 · winter 1 357.69 kr)
+
 ## 0.9.90 – 2026-12-02 – Phase protection: charge ramp
 
 **Fixed**

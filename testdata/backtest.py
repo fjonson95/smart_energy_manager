@@ -2,7 +2,7 @@
 """
 SEM Backtest – replays historical sensor data through the FULL live decision
 pipeline: DPPlanner.build_plan() -> EnergyController.compute() ->
-EnergyController.apply_plan_executor() (the exact same method coordinator.py
+EnergyController.apply_battery_plan() (the exact same method coordinator.py
 calls in production, so this reflects real behavior, not just the standalone
 EnergyController.compute() heuristics).
 
@@ -874,7 +874,7 @@ def run_backtest(
 
             decision = controller.compute(state)
             solar_surplus_w = max(0.0, state.solar_power_w - state.house_load_w)
-            decision = controller.apply_plan_executor(
+            decision = controller.apply_battery_plan(
                 day_plan, "auto", state, decision, ts, solar_surplus_w,
             )
 
@@ -963,7 +963,7 @@ def run_backtest(
 
             sim_decision = sim_controller.compute(sim_state)
             sim_solar_surplus_w = max(0.0, sim_state.solar_power_w - sim_state.house_load_w)
-            sim_decision = sim_controller.apply_plan_executor(
+            sim_decision = sim_controller.apply_battery_plan(
                 sim_day_plan, "auto", sim_state, sim_decision, ts, sim_solar_surplus_w,
             )
 

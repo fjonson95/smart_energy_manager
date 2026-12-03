@@ -4,6 +4,13 @@ Alla nämnvärda ändringar i Smart Energy Manager. Se [README.sv.md](README.sv.
 
 Backtestsiffror är besparing mot ett hus utan batteri. Från 0.9.81 är de lagerjusterade (energin kvar i batteriet räknas med): sommar = `testdata/history`, vinter = jan–apr 2026, "utan facit" = 27 okt–10 nov och 10–14 nov med riktiga Solcast-prognoser.
 
+## 0.9.91 – 2026-12-03 – Fas C3: tydligare namn
+
+**Städat**
+- `EnergyController._auto_mode` heter nu `_compute_loads`, eftersom den inte längre bestämmer batteriet, och `apply_plan_executor` heter `apply_battery_plan`. Backtesten, testerna och CLAUDE.md använder de nya namnen. Beteendet är oförändrat. Därmed är fas C klar.
+
+**Verifierat:** pytest 102 (med och utan Home Assistant) · backtest oförändrad (sommar 212,95 · vinter 1 357,69 kr)
+
 ## 0.9.90 – 2026-12-02 – Fasskyddet: laddramp
 
 **Rättat**

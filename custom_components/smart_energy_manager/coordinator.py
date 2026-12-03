@@ -82,7 +82,7 @@ _LOGGER = logging.getLogger(__name__)
 _HEARTBEAT_INTERVAL = timedelta(minutes=5)
 _POWER_DEADBAND_W = 50.0
 
-# Kvällsmålets huslast-term (_auto_mode) projicerar en momentan avläsning över
+# Kvällsmålets huslast-term (_compute_loads) projicerar en momentan avläsning över
 # hela mörkerperioden (timmar) - ett par minuters kokplatta/dusch/ugn räknas
 # annars som "detta är den nya normala nattförbrukningen" och skjuter
 # kvällsmålets SOC över batteriets faktiska nivå, vilket stänger av
@@ -181,7 +181,7 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
         self._house_load_samples: list[float] = []
 
         # Separat, längre glidande medel (se _EVENING_LOAD_AVG_WINDOW) – bara för
-        # kvällsmålets huslast-projektion i _auto_mode(), inte för house_load_w
+        # kvällsmålets huslast-projektion i _compute_loads(), inte för house_load_w
         # i övrigt.
         self._house_load_long_samples: list[tuple[datetime, float]] = []
 
@@ -989,7 +989,7 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
         self, chargers: list[ChargerState], now: datetime,
     ) -> tuple[float, Optional[datetime], float, Optional[str]]:
         """v1.0 steg 6: deadline-garanti UTÖVER solladdningen i
-        energy_controller._auto_mode()s EV-loop. Bara den FÖRSTA laddaren/bilen
+        energy_controller._compute_loads()s EV-loop. Bara den FÖRSTA laddaren/bilen
         med både `deadline_entity` och `battery_capacity_kwh` konfigurerade och
         en aktiv bil vald schemaläggs - planeraren tar bara emot ETT EV-behov.
 
@@ -1651,7 +1651,7 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
             solar_forecast_today_kwh=self._get_state_float(c.get(CONF_SOLCAST_TODAY)),
             solar_forecast_tomorrow_kwh=self._get_state_float(c.get(CONF_SOLCAST_TOMORROW)),
             # 0 om ingen strypningsentitet konfigurerad - stänger av P4-2 steg 5 helt
-            # (se _auto_mode: "if remaining_w > 100 and state.inverter_rated_kw > 0").
+            # (se _compute_loads: "if remaining_w > 100 and state.inverter_rated_kw > 0").
             inverter_rated_kw=(
                 float(c.get(CONF_SOLAR_INVERTER_RATED_KW, DEFAULT_SOLAR_INVERTER_RATED_KW))
                 if c.get(CONF_SOLAR_CURTAILMENT_ENTITY) else 0.0
@@ -1843,8 +1843,8 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
 
         # Plan-executor: enda skrivställe för batteriets börvärden när en
         # plan finns (P2-5). Delad metod med backtest-simulatorn – se
-        # EnergyController.apply_plan_executor() för hela resonemanget.
-        decision = self._controller.apply_plan_executor(
+        # EnergyController.apply_battery_plan() för hela resonemanget.
+        decision = self._controller.apply_battery_plan(
             active_plan, self.operating_mode, state, decision, now, solar_surplus_w,
         )
         self._last_decision = decision
@@ -2165,7 +2165,7 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
                 )
 
         # P4-2 steg 5: växelriktarstrypning vid negativt pris. decision.curtailment_pct
-        # står på 100 (ostrypt) i alla lägen utom när _auto_mode()s absorptionstrappa
+        # står på 100 (ostrypt) i alla lägen utom när _compute_loads()s absorptionstrappa
         # aktivt behöver den, så vanlig dödband/hjärtslag räcker - ingen risk att
         # lämna strypningen aktiv efter att priset slutat vara negativt.
         curtailment_entity = self._config.get(CONF_SOLAR_CURTAILMENT_ENTITY)

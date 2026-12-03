@@ -127,7 +127,7 @@ def _executor_case(heat_pump_currents, locked):
     )
     ctrl = _ctrl()
     decision = ctrl.compute(state)
-    return ctrl.apply_plan_executor(plan, "auto", state, decision, NOW, 0.0)
+    return ctrl.apply_battery_plan(plan, "auto", state, decision, NOW, 0.0)
 
 
 def test_no_false_export_when_compressor_runs_on_l2():
