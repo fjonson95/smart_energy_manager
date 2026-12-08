@@ -39,6 +39,7 @@ def _charging_at_3kw():
     ctrl = _ctrl()
     ctrl._prev_battery_command_w = 3036.0
     ctrl._last_battery_command_w = 2967.0
+    ctrl._prev_actual_charge_w = 3008.0
     ctrl._last_phase_limit_at = T0
     return ctrl
 
@@ -58,11 +59,29 @@ def test_dropout_does_not_jump_to_full_gap():
     assert out.battery_charge_power_w <= 1500.0 + 1e-6
 
 
-def test_dropout_is_logged(caplog):
+def _dropout_warnings(caplog):
+    return [r for r in caplog.records
+            if r.levelno == logging.WARNING and "Sonnen tappade laddningen" in r.getMessage()]
+
+
+def test_dropout_is_warned_once(caplog):
     ctrl = _charging_at_3kw()
-    with caplog.at_level(logging.INFO):
-        _cycle(ctrl, T0 + timedelta(seconds=30), 10.7, 0.0, 7593.0)
-    assert any("Sonnen laddar inte" in r.getMessage() for r in caplog.records)
+    with caplog.at_level(logging.WARNING):
+        out = _cycle(ctrl, T0 + timedelta(seconds=30), 10.7, 0.0, 7593.0)
+        # Sonnen står kvar på 0 W nästa cykel: samma tapp, ingen ny varning.
+        _cycle(ctrl, T0 + timedelta(seconds=60), 10.7, 0.0, out.battery_charge_power_w + 1500.0)
+    assert len(_dropout_warnings(caplog)) == 1
+
+
+def test_lagging_readback_at_start_is_not_warned(caplog):
+    # Återläsningen står på 0 W de första cyklerna efter att laddningen beordrats.
+    ctrl = _ctrl()
+    now = T0
+    with caplog.at_level(logging.WARNING):
+        for _ in range(4):
+            _cycle(ctrl, now, 3.0, 0.0, 7600.0)
+            now += timedelta(seconds=30)
+    assert _dropout_warnings(caplog) == []
 
 
 def test_normal_ramp_reaches_full_power():

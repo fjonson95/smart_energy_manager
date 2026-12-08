@@ -4,6 +4,16 @@ All notable changes to Smart Energy Manager. See [README.md](README.md) for the 
 
 Backtest figures are savings against a house without a battery. From 0.9.81 they are inventory-adjusted (energy left in the battery counts): summer = `testdata/history`, winter = Jan–Apr 2026, "without hindsight" = 27 Oct–10 Nov and 10–14 Nov with real Solcast forecasts.
 
+## 0.9.92 – 2026-12-08 – Energy plan card shows the past day, Sonnen dropouts logged
+
+**New**
+- The energy plan card shows the last 24 hours before "now": real battery level, real charging and discharging as coloured columns, and spot prices. Below the chart there are bars with the savings per day for the last 7 days. Set `history_hours` and `history_days` in the card's YAML to change this, or 0 to turn it off.
+
+**Changed**
+- When the Sonnen battery drops charging to 0 W on its own while SEM is commanding it, a warning now appears in the Home Assistant log ("Sonnen tappade laddningen: … W → 0 W trots kommando … W"). It is logged once per dropout. Before, it was an info line that the default log level hid, and it also fired while Sonnen's slow read-back was still catching up after a start.
+
+**Verified:** pytest 103 (with and without Home Assistant) · backtests unchanged (summer 212.95 · winter 1 357.69 kr)
+
 ## 0.9.91 – 2026-12-03 – Phase C3: clearer names
 
 **Cleaned up**

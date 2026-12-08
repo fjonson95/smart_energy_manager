@@ -1,14 +1,15 @@
 # Smart Energy Manager – HACS Integration
 
-![Version](https://img.shields.io/badge/version-0.9.91-blue)
+![Version](https://img.shields.io/badge/version-0.9.92-blue)
 
 A HACS integration for Home Assistant that optimizes self-consumption of solar energy with battery, EV charger, and electric boiler/water heater.
 
 Läs detta på svenska: [README.sv.md](https://github.com/fjonson95/smart_energy_manager/blob/main/README.sv.md)
 
-## What's New in 0.9.91
+## What's New in 0.9.92
 
-- Internal renames that finish the restructuring (phase C). Behaviour is unchanged.
+- The energy plan card shows the last 24 hours of real battery use and prices before "now", plus savings bars for the last 7 days.
+- A warning appears in the Home Assistant log when the Sonnen battery drops charging on its own, once per dropout.
 
 Older releases: [CHANGELOG.md](CHANGELOG.md).
 

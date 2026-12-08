@@ -10,6 +10,8 @@
  *   charge_percentile: 25
  *   grid_charge_kw: 4
  *   night_house_load_w: 700
+ *   history_hours: 24      # verkligt utfall före "nu" i grafen (0 = av)
+ *   history_days: 7        # staplar med besparing per dygn (0 = av)
  */
 
 // Nordpool-priset ritas som blå stapel (se PRICE_COLOR nedan) ovanpå dessa
@@ -45,6 +47,9 @@ class SemEnergyPlanCard extends HTMLElement {
     this._lastUpdate = 0;
     this._rafId = null;
     this._roConnected = false;
+    this._hist = null;
+    this._histFetchedAt = 0;
+    this._histBusy = false;
   }
 
   setConfig(config) {
@@ -70,6 +75,10 @@ class SemEnergyPlanCard extends HTMLElement {
       charge_percentile:    25,
       grid_charge_kw:       4.0,
       night_house_load_w:   700,
+      battery_power:        "sensor.sonnenbatterie_271100_state_battery_inout",
+      savings_sensor:       "sensor.smart_energy_manager_besparing_idag",
+      history_hours:        24,
+      history_days:         7,
       ...config,
     };
     this._build();
@@ -84,7 +93,7 @@ class SemEnergyPlanCard extends HTMLElement {
     this._rafId = requestAnimationFrame(() => this._update());
   }
 
-  getCardSize() { return 9; }
+  getCardSize() { return 11; }
 
   _build() {
     this.shadowRoot.innerHTML = `
@@ -108,6 +117,8 @@ canvas { display: block; width: 100%; }
       background: var(--secondary-background-color); }
 .pht { font-size: 11px; font-weight: 500; margin-bottom: 2px; }
 .phd { font-size: 11px; color: var(--secondary-text-color); line-height: 1.35; }
+.sav { margin-top: 12px; }
+.savh { font-size: 11px; color: var(--secondary-text-color); margin-bottom: 4px; }
 </style>
 <ha-card>
   <h3>Energiplan<span class="plan-badge" id="plan-badge" style="display:none">PLAN-MODE</span></h3>
@@ -127,7 +138,8 @@ canvas { display: block; width: 100%; }
     <span><span class="lsq" style="background:rgba(27,175,122,0.5)"></span>Nätladdning</span>
     <span><span class="lsq" style="background:rgba(255,200,0,0.5)"></span>Solladdning</span>
     <span><span class="lsq" style="background:rgba(224,60,120,0.5)"></span>Egenförbrukning</span>
-    <span><span style="display:inline-block;width:16px;height:0;border-top:2.5px solid #1baf7a"></span>&nbsp;Batteri (plan)</span>
+    <span><span style="display:inline-block;width:16px;height:0;border-top:2.5px solid #1baf7a"></span>&nbsp;Batteri (verkligt → plan)</span>
+    <span><span class="lsq" style="background:rgba(128,128,128,0.25)"></span>Före nu: verkligt utfall</span>
     <span><span style="display:inline-block;width:16px;height:0;border-top:2px dashed #eda100"></span>&nbsp;Sol kW</span>
   </div>
   <div class="phases">
@@ -143,6 +155,10 @@ canvas { display: block; width: 100%; }
       <div class="pht" style="color:#2a78d6" id="ph3t">Sol-takeover</div>
       <div class="phd" id="ph3d">–</div>
     </div>
+  </div>
+  <div class="sav" id="sav" style="display:none">
+    <div class="savh" id="savh">Besparing per dygn</div>
+    <canvas id="c2" height="96"></canvas>
   </div>
 </ha-card>`;
 
@@ -514,8 +530,196 @@ canvas { display: block; width: 100%; }
       this._el("ph3d").textContent = peakW > 0 ? `${(peakW/1000).toFixed(1)} kW peak imorgon` : "Sol > hushållslast";
     }
 
-    this._drawCanvas(timeline, sim, solarKwsData, planBattKwhs, planSlots, hasPlan ? plannedExportKwh : exportableKwh, capKwh, minKwh, nowMs, _currentPlanAction,
-      hasPlan ? (planAttr.marginal_value_sek_kwh ?? null) : null);
+    // Verkligt utfall före "nu" läggs framför planen; planens och simuleringens
+    // index förskjuts med lika många tomma platser.
+    const past = this._buildPast(nowMs, timeline[0]?.time.getTime() ?? nowMs, rawToday, buyByMs, capKwh);
+    const nPast = past.slots.length;
+    const fullTimeline = [...past.slots, ...timeline];
+    const battAll = planBattKwhs ? [...past.kwh, ...planBattKwhs] : null;
+    const simAll = sim
+      ? { ...sim, battLevels: [...past.kwh, ...sim.battLevels], gridKws: [...past.slots.map(() => 0), ...sim.gridKws] }
+      : null;
+    this._drawCanvas(fullTimeline, simAll, [...past.solar, ...solarKwsData], battAll, planSlots, hasPlan ? plannedExportKwh : exportableKwh, capKwh, minKwh, nowMs, _currentPlanAction,
+      hasPlan ? (planAttr.marginal_value_sek_kwh ?? null) : null, nPast);
+    this._drawSavings();
+    this._maybeFetchHistory(nowMs);
+  }
+
+  // ── Historik ─────────────────────────────────────────────────────────
+
+  async _maybeFetchHistory(nowMs) {
+    const cfg = this._config;
+    const hh = Number(cfg.history_hours) || 0;
+    if (hh <= 0 || this._histBusy || !this._hass?.callWS) return;
+    // Historiken ändras bara bakåt; var tionde minut räcker och sparar recorder-anrop.
+    if (nowMs - this._histFetchedAt < 600000) return;
+    this._histBusy = true;
+    const ids = {
+      price: cfg.nordpool, batt_wh: cfg.battery_wh, soc: cfg.battery_soc,
+      batt_w: cfg.battery_power, solar_w: cfg.solar_w,
+    };
+    const list = [...new Set(Object.values(ids).filter(Boolean))];
+    try {
+      const res = await this._hass.callWS({
+        type: "history/history_during_period",
+        start_time: new Date(nowMs - hh * 3600000 - 900000).toISOString(),
+        end_time: new Date(nowMs).toISOString(),
+        entity_ids: list,
+        minimal_response: true,
+        no_attributes: true,
+        significant_changes_only: false,
+      });
+      const parse = (id) => (res?.[id] ?? []).map(e => {
+        const raw = e.lu ?? e.lc ?? e.last_updated ?? e.last_changed;
+        const ms = typeof raw === "number" ? raw * 1000 : Date.parse(raw);
+        return [ms, parseFloat(e.s ?? e.state)];
+      }).filter(([ms, v]) => !isNaN(ms) && !isNaN(v)).sort((a, b) => a[0] - b[0]);
+      const hist = {};
+      for (const [k, id] of Object.entries(ids)) hist[k] = id ? parse(id) : [];
+      this._hist = hist;
+      this._histFetchedAt = Date.now();
+      this._lastUpdate = 0;
+      if (this._rafId) cancelAnimationFrame(this._rafId);
+      this._rafId = requestAnimationFrame(() => this._update());
+    } catch (e) {
+      this._histFetchedAt = Date.now();
+      console.warn("sem-energy-plan-card: historiken kunde inte hämtas", e);
+    } finally {
+      this._histBusy = false;
+    }
+  }
+
+  _stepAt(series, t) {
+    if (!series?.length || series[0][0] > t) return null;
+    let lo = 0, hi = series.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (series[mid][0] <= t) lo = mid; else hi = mid - 1;
+    }
+    return series[lo][1];
+  }
+
+  _meanOver(series, a, b) {
+    if (!series?.length || series[0][0] > b) return null;
+    let sum = 0, dur = 0;
+    for (let i = 0; i < series.length; i++) {
+      const s = Math.max(a, series[i][0]);
+      const e = Math.min(b, i + 1 < series.length ? series[i + 1][0] : b);
+      if (e > s) { sum += series[i][1] * (e - s); dur += e - s; }
+      if (series[i][0] >= b) break;
+    }
+    return dur > 0 ? sum / dur : null;
+  }
+
+  _buildPast(nowMs, firstFutureMs, rawToday, buyByMs, capKwh) {
+    const cfg = this._config;
+    const hh = Number(cfg.history_hours) || 0;
+    const out = { slots: [], kwh: [], solar: [] };
+    if (hh <= 0 || !this._hist) return out;
+    const Q = 900000;
+    const todayStr = new Date(nowMs).toDateString();
+    const H = this._hist;
+    for (let t = Math.floor((nowMs - hh * 3600000) / Q) * Q; t < firstFutureMs; t += Q) {
+      const d = new Date(t);
+      const h = d.getHours(), m = d.getMinutes();
+      // Nordpool byter värde strax efter kvartsstarten (t + ~0,2 s).
+      let price = this._stepAt(H.price, t + 60000);
+      if (price == null && d.toDateString() === todayStr) price = this._slotVal(rawToday[h * 4 + Math.floor(m / 15)]);
+      // Sonnens inout är negativ vid laddning.
+      const chargeW = -(this._meanOver(H.batt_w, t, t + Q) ?? 0);
+      const solarW = Math.max(0, this._meanOver(H.solar_w, t, t + Q) ?? 0);
+      let action = null;
+      if (chargeW > 300) action = solarW >= chargeW * 0.7 ? "solar_charge" : "grid_charge";
+      else if (chargeW < -300) action = "cover_load";
+      const wh = this._stepAt(H.batt_wh, t);
+      const pct = this._stepAt(H.soc, t);
+      const kwh = wh != null && wh > 100 ? wh / 1000
+        : pct != null ? (pct / 100) * capKwh * (cfg.battery_usable_pct / 100) : null;
+      out.slots.push({
+        time: d,
+        label: `${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}`,
+        price: price ?? 0,
+        buy: buyByMs.get(t) ?? null,
+        isToday: d.toDateString() === todayStr,
+        isMidnight: h === 0 && m === 0,
+        isPast: true,
+        high: false,
+        cheap: false,
+        planAction: action,
+        solarTakeover: false,
+      });
+      out.kwh.push(kwh);
+      out.solar.push(solarW / 1000);
+    }
+    return out;
+  }
+
+  _drawSavings() {
+    const cfg = this._config;
+    const wrap = this._el("sav"), canvas = this._el("c2");
+    const st = cfg.savings_sensor ? this._hass?.states[cfg.savings_sensor] : null;
+    const days = Math.max(0, Number(cfg.history_days) || 0);
+    if (!wrap || !canvas) return;
+    if (!st || !days) { wrap.style.display = "none"; return; }
+    wrap.style.display = "block";
+
+    const attr = st.attributes ?? {};
+    const todayDate = attr.date ?? "";
+    const rows = (Array.isArray(attr.history) ? attr.history : [])
+      .filter(r => r[0] !== todayDate)
+      .slice(-(days - 1))
+      .map(([d, v]) => ({ d, v: Number(v) || 0, today: false }));
+    const todayVal = parseFloat(st.state);
+    if (!isNaN(todayVal)) rows.push({ d: todayDate, v: todayVal, today: true });
+    if (days === 1) rows.splice(0, rows.length - 1);
+
+    const signed = (v) => `${v >= 0 ? "+" : "−"}${Math.abs(v).toFixed(0)}`;
+    const sum = rows.reduce((a, r) => a + r.v, 0);
+    const m30 = Number(attr.last_30_days_savings_sek);
+    this._el("savh").textContent = `Besparing per dygn · ${rows.length} dygn ${signed(sum)} kr`
+      + (isNaN(m30) ? "" : ` · 30 dygn ${signed(m30)} kr`);
+
+    const dpr = window.devicePixelRatio || 1;
+    const W = canvas.offsetWidth || canvas.parentElement?.offsetWidth || 420;
+    const H = 96;
+    canvas.width = W * dpr; canvas.height = H * dpr; canvas.style.height = H + "px";
+    const ctx = canvas.getContext("2d");
+    ctx.scale(dpr, dpr);
+    ctx.clearRect(0, 0, W, H);
+    if (!rows.length) return;
+
+    const dark = this._isDark();
+    const muted = dark ? "rgba(255,255,255,0.62)" : "rgba(0,0,0,0.58)";
+    const fz = Math.max(10, Math.min(12, Math.round(W / 55)));
+    const pL = 4, pR = 4, pT = fz + 4, pB = fz + 6;
+    const pw = W - pL - pR, ph = H - pT - pB;
+    const maxV = Math.max(0, ...rows.map(r => r.v));
+    const minV = Math.min(0, ...rows.map(r => r.v));
+    const span = Math.max(1, maxV - minV);
+    const y = (v) => pT + ((maxV - v) / span) * ph;
+    const colW = pw / rows.length;
+    const barW = Math.min(36, colW * 0.6);
+    const WD = ["sön", "mån", "tis", "ons", "tor", "fre", "lör"];
+
+    ctx.strokeStyle = dark ? "rgba(255,255,255,0.25)" : "rgba(0,0,0,0.25)";
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(pL, y(0)); ctx.lineTo(pL + pw, y(0)); ctx.stroke();
+
+    ctx.font = `${fz}px sans-serif`; ctx.textAlign = "center";
+    rows.forEach((r, i) => {
+      const cx = pL + colW * (i + 0.5);
+      const y1 = y(Math.max(0, r.v)), y2 = y(Math.min(0, r.v));
+      ctx.globalAlpha = r.today ? 0.55 : 1;
+      ctx.fillStyle = r.v >= 0 ? "#1baf7a" : "#e0533c";
+      ctx.fillRect(cx - barW / 2, y1, barW, Math.max(1, y2 - y1));
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = muted;
+      const ly = r.v >= 0 ? y1 - 3 : Math.min(H - pB - 2, y2 + fz);
+      ctx.fillText(signed(r.v), cx, r.v >= 0 ? Math.max(fz, ly) : ly);
+      const dd = new Date(`${r.d}T12:00:00`);
+      const lbl = r.today ? "idag" : isNaN(dd.getTime()) ? r.d : `${WD[dd.getDay()]} ${dd.getDate()}`;
+      ctx.fillText(lbl, cx, H - 3);
+    });
   }
 
   // ── Timeline ─────────────────────────────────────────────────────────
@@ -599,7 +803,7 @@ canvas { display: block; width: 100%; }
 
   // ── Canvas ───────────────────────────────────────────────────────────
 
-  _drawCanvas(timeline, sim, solarKwsData, planBattKwhs, planSlots, exportableKwh, capKwh, minKwh, nowMs, currentPlanAction = null, vValue = null) {
+  _drawCanvas(timeline, sim, solarKwsData, planBattKwhs, planSlots, exportableKwh, capKwh, minKwh, nowMs, currentPlanAction = null, vValue = null, nowIdx = 0) {
     const canvas = this._el("c");
     if (!canvas) return;
 
@@ -668,19 +872,27 @@ canvas { display: block; width: 100%; }
       ctx.beginPath(); ctx.moveTo(pL, yP(v)); ctx.lineTo(pL + pw, yP(v)); ctx.stroke();
     });
 
-    // Plan slot backgrounds
+    // Plan slot backgrounds; före "nu" är det den verkliga batterieffekten
     const hasPlan = planBattKwhs !== null;
+    const slotW = pw / Math.max(n - 1, 1);
+    timeline.forEach((slot, i) => {
+      if (!slot.isPast && !(hasPlan && planSlots)) return;
+      const act = slot.planAction;
+      if (!act || act === "idle") return;
+      const bg = actionBg(act, dark ? "0.26" : "0.18");
+      if (!bg) return;
+      const x = xOf(i) - slotW / 2;
+      ctx.fillStyle = bg;
+      ctx.fillRect(Math.max(pL, x), pT, Math.min(slotW, pL + pw - Math.max(pL, x)), ph);
+    });
+    if (nowIdx > 0) {
+      const xNow = xOf(nowIdx) - slotW / 2;
+      ctx.fillStyle = dark ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.05)";
+      ctx.fillRect(pL, pT, xNow - pL, ph);
+      ctx.fillStyle = muted; ctx.font = font; ctx.textAlign = "left";
+      ctx.fillText("verkligt", pL + 4, pT + ph - 6);
+    }
     if (hasPlan && planSlots) {
-      const slotW = pw / Math.max(n - 1, 1);
-      timeline.forEach((slot, i) => {
-        const act = slot.planAction;
-        if (!act || act === "idle") return;
-        const bg = actionBg(act, dark ? "0.26" : "0.18");
-        if (!bg) return;
-        const x = xOf(i) - slotW / 2;
-        ctx.fillStyle = bg;
-        ctx.fillRect(Math.max(pL, x), pT, Math.min(slotW, pL + pw - Math.max(pL, x)), ph);
-      });
 
       // Export zone label
       const hiSlots = timeline.filter(s => s.planAction === "export");
@@ -732,16 +944,16 @@ canvas { display: block; width: 100%; }
       }
     }
 
-    // Midnight marker
-    const midIdx = timeline.findIndex(s => s.isMidnight);
-    if (midIdx >= 0) {
+    // Midnight markers
+    timeline.forEach((s, midIdx) => {
+      if (!s.isMidnight) return;
       ctx.strokeStyle = dark ? "rgba(255,255,255,0.18)" : "rgba(0,0,0,0.18)";
       ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
       ctx.beginPath(); ctx.moveTo(xOf(midIdx), pT); ctx.lineTo(xOf(midIdx), pT + ph); ctx.stroke();
       ctx.setLineDash([]);
       ctx.fillStyle = muted; ctx.font = font; ctx.textAlign = "center";
       ctx.fillText("midnatt", xOf(midIdx), pT - 5);
-    }
+    });
 
     // Solar takeover marker
     const tkIdx = timeline.findIndex(s => s.solarTakeover);
@@ -869,10 +1081,10 @@ canvas { display: block; width: 100%; }
     // "Nu" marker
     ctx.strokeStyle = dark ? "rgba(255,255,255,0.25)" : "rgba(0,0,0,0.2)";
     ctx.lineWidth = 1; ctx.setLineDash([2, 2]);
-    ctx.beginPath(); ctx.moveTo(xOf(0), pT); ctx.lineTo(xOf(0), pT + ph); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(xOf(nowIdx), pT); ctx.lineTo(xOf(nowIdx), pT + ph); ctx.stroke();
     ctx.setLineDash([]);
     ctx.fillStyle = muted; ctx.font = font; ctx.textAlign = "center";
-    ctx.fillText("nu", xOf(0), pT + ph + fz + 2);
+    ctx.fillText("nu", xOf(nowIdx), pT + ph + fz + 2);
 
     // Aktuell plan-åtgärd bredvid "nu"-linjen
     if (currentPlanAction && currentPlanAction !== "idle") {
@@ -880,7 +1092,7 @@ canvas { display: block; width: 100%; }
       ctx.fillStyle = _ac?.border || "#888";
       ctx.font = `bold ${fz}px sans-serif`;
       ctx.textAlign = "left";
-      ctx.fillText(_ac?.label ?? currentPlanAction, xOf(0) + 4, pT + ph - 6);
+      ctx.fillText(_ac?.label ?? currentPlanAction, xOf(nowIdx) + 4, pT + ph - 6);
       ctx.font = font;
     }
 
@@ -897,10 +1109,13 @@ canvas { display: block; width: 100%; }
       ctx.fillText(v + " kWh", pL + pw + 6, yB(v) + fz * 0.4);
     }
 
-    // X-axis labels every 2h
+    // X-axis labels; glesare när historiken gör grafen längre
     ctx.textAlign = "center"; ctx.fillStyle = muted;
+    const spanH = n / 4;
+    const lblStep = spanH > 48 ? 6 : spanH > 30 ? 4 : 2;
     timeline.forEach((s, i) => {
-      if (s.time.getHours() % 2 === 0 && s.time.getMinutes() === 0) {
+      if (nowIdx > 0 && Math.abs(xOf(i) - xOf(nowIdx)) < fz * 3) return;
+      if (s.time.getHours() % lblStep === 0 && s.time.getMinutes() === 0) {
         ctx.fillText(s.label, xOf(i), pT + ph + fz + 2);
       }
     });

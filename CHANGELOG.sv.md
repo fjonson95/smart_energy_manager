@@ -4,6 +4,16 @@ Alla nämnvärda ändringar i Smart Energy Manager. Se [README.sv.md](README.sv.
 
 Backtestsiffror är besparing mot ett hus utan batteri. Från 0.9.81 är de lagerjusterade (energin kvar i batteriet räknas med): sommar = `testdata/history`, vinter = jan–apr 2026, "utan facit" = 27 okt–10 nov och 10–14 nov med riktiga Solcast-prognoser.
 
+## 0.9.92 – 2026-12-08 – Planeringskortet visar senaste dygnet, Sonnens tapp loggas
+
+**Nytt**
+- Planeringskortet visar de senaste 24 timmarna före "nu": verklig batterinivå, verklig laddning och urladdning som färgade kolumner, och spotpriser. Under grafen finns staplar med besparingen per dygn för de senaste 7 dygnen. Ändra med `history_hours` och `history_days` i kortets YAML, eller sätt 0 för att stänga av.
+
+**Ändrat**
+- När Sonnen-batteriet släpper laddningen till 0 W på egen hand medan SEM beordrar laddning syns nu en varning i Home Assistants logg ("Sonnen tappade laddningen: … W → 0 W trots kommando … W"). Den loggas en gång per tapp. Tidigare var det en info-rad som standardnivån dolde, och den slog även till medan Sonnens långsamma återläsning hann ikapp efter en start.
+
+**Verifierat:** pytest 103 (med och utan Home Assistant) · backtest oförändrad (sommar 212,95 · vinter 1 357,69 kr)
+
 ## 0.9.91 – 2026-12-03 – Fas C3: tydligare namn
 
 **Städat**

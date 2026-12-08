@@ -584,6 +584,7 @@ Besparingen sjönk mot förut (157 / 914 kr) för att köpet nu är ~0,30 kr/kWh
 - Laddning: full effekt (~8 kW) ända upp till 98 % SOC; vid 99 % ~3,9 kW. Max-SOC är 99, så ingen effektkurva behövs.
 - Urladdning: följer beordrad effekt fullt ned till ~10 %; 8–10 % ungefär 70 % av beordrat; vid 8 % stopp (5 W, sett i flera timmar 20–21 sep).
 - ⇒ DP-planeraren räknar med konstant 8 kW åt båda hållen inom 8–98 %, hård nedre gräns 8 %.
+- **Kontroll med sekunddata 2026-12-04** (nätladdning 1 dec 05:00–07:30, 846 sampel): Sonnen följde kommandot exakt (kvot 1,00, ±10 W) från 61 till 97 %, även när kommandot ändrades (5,8 → 7,6 kW). Vid 98 % i snitt 5,9 kW (avtrappning i slutet av procenten), vid 99 % 3,7 kW och sedan stopp. Det berör högst ~0,3 kWh vid max-SOC 99 – ingen kurva behövs. ~2,6 min per procent vid 7,6 kW ger ~30,8 kWh lagrat med √η, i linje med konfigurerade 30,69 kWh.
 
 **Lastnivå per dygn från väderprognosen:** `coordinator._daily_load_kwh_by_date()` räknar gradtimmodellen per prognosdygn (SMHI dygnsmedel (max+min)/2, bara kommande dygn – idag behåller dämpad temperatur + desinficeringstillägg); `EnergyPlanner.build_plan(daily_load_kwh_by_date=…)` skalar lastformen per dygn med förbrukningsgolvet kvar. Backtest `--temp-oracle` (verklig dygnsmedeltemp som perfekt prognos): sommar 146,25 → 146,25 kr, vinter 833,81 → **825,56 kr (−1 %)**. En kallare morgondag höjer V och V-planeraren håller/köper mer – samma strukturfel som HANDOFF 4.1. **Beslut: inte inkopplad i drift med V-planeraren; kopplas in med DP-planeraren och mäts där.**
 
@@ -970,3 +971,11 @@ Tappet ~01:04 gav samma hopp (0 → 7,6 kW) men med lägre värmepumpslast (L2 1
 `EnergyController._auto_mode` → `_compute_loads` (batteripolicyn är borta sedan B5.4.2; metoden räknar laster, EV, varmvatten och fasskydd) och `apply_plan_executor` → `apply_battery_plan`, enligt HANDOFF fas C. Äldre poster i decisions.md och changelogen behåller de gamla namnen. sensor.py som tabell (HANDOFF "low value, do last") görs inte: risken att `unique_id` eller attribut ändras och historiken i HA tappas väger tyngre än ~500 rader.
 
 Laddrampen (0.9.90) natten 2→3 dec: nätladdning 22:45–00:59, kommandot ökade i steg om högst 1 501 W, inga tapp från Sonnen 22:45–00:15, fasmax L1 12,9 / L2 15,4 / L3 13,9 A. Info-raden om tapp syns inte i HA:s logg med standardnivån (warning).
+
+## 2026-12-08 – Sonnens tapp loggas som varning (0.9.92)
+
+Info-raden från 0.9.90 syntes inte med HA:s standardnivå (se 2026-12-03), och villkoret "två kommandon > 1 kW och återläsning < 50 W" slår även till de första cyklerna efter en start, eftersom Sonnens återläsning släpar 30–180 s. Varningen kräver nu dessutom att föregående cykels återläsning var > 1 kW, alltså övergången laddar → 0 W. Det ger en rad per tapp utan att skräpa ner loggen.
+
+**Spår till orsaken:** Sonnen svarade `401 Unauthorized` på SEM:s skrivning av laddeffekten 5 dec 01:05:18 och 7 dec 01:05:11 (en misslyckad cykel vardera), och tappet 1 dec slutade ~01:05. Hypotes, inte bekräftad: Sonnen-integrationen eller batteriet förnyar sin token runt 01:05. Varningarna och 401-raderna jämförs över några nätter innan något ändras.
+
+**Läget 4–8 dec:** besparing +86,54 (4 dec, kvällstopp 4–5 kr), −0,97, +7,66, −3,00 kr – spot 155–200 öre hela dygnet 5 och 7 dec, så cykling lönade sig inte. 30 dygn +583 kr. Nätladdning natten till 8 dec: L1/L3 stadigt 14,5–15,2 A; fyra korta toppar 19–23 A när patronen (L1/L3) startade, borta nästa cykel.

@@ -377,6 +377,7 @@ class EnergyController:
         # kommentaren i _apply_phase_limits() för hela resonemanget.
         self._last_battery_command_w: float = 0.0
         self._prev_battery_command_w: float = 0.0
+        self._prev_actual_charge_w: float = 0.0
         self._last_phase_limit_at: Optional[datetime] = None
 
     # ── Publik ingångspunkt ───────────────────────────────────────────
@@ -898,11 +899,14 @@ class EnergyController:
         # Sonnens egen återläsning; den släpande sensorn kan bara bromsa, aldrig
         # höja. Första anropet efter start saknar tidsbas och begränsas inte.
         actual_charge_w = max(0.0, state.battery_power_w)
+        # Varnas bara på övergången laddar → 0 W: återläsningen släpar 30–180 s, så
+        # "0 W trots kommando" ensamt är normalt de första cyklerna efter start.
         if (self._last_battery_command_w > 1000.0 and self._prev_battery_command_w > 1000.0
-                and actual_charge_w < 50.0 and update_memory):
-            _LOGGER.info(
-                "Sonnen laddar inte trots kommando %.0f W (återläsning %.0f W)",
-                self._last_battery_command_w, state.battery_power_w,
+                and self._prev_actual_charge_w > 1000.0 and actual_charge_w < 50.0
+                and update_memory):
+            _LOGGER.warning(
+                "Sonnen tappade laddningen: %.0f W → %.0f W trots kommando %.0f W",
+                self._prev_actual_charge_w, state.battery_power_w, self._last_battery_command_w,
             )
         if (decision.battery_charge_power_w > 0.0 and self._last_phase_limit_at is not None
                 and state.now is not None):
@@ -1084,6 +1088,7 @@ class EnergyController:
         if update_memory:
             self._prev_battery_command_w = self._last_battery_command_w
             self._last_battery_command_w = decision.battery_charge_power_w - decision.battery_discharge_power_w
+            self._prev_actual_charge_w = actual_charge_w
             if state.now is not None:
                 self._last_phase_limit_at = state.now
         return decision
