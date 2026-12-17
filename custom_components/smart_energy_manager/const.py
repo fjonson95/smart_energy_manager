@@ -6,7 +6,7 @@ DOMAIN = "smart_energy_manager"
 # Effektsiffror ("+0W", "-2333W") rensas ur beslutstexten. Ligger här och inte
 # i sensor.py så att testet kan importera den utan Home Assistant (CI).
 POWER_VALUE_RE = re.compile(r"\s*[-+]?\d+(?:\.\d+)?W\b")
-PLATFORMS = ["sensor", "switch", "number", "select"]
+PLATFORMS = ["sensor", "binary_sensor", "switch", "number", "select"]
 
 # ── Nätmätare & prissättning ──────────────────────────────────────────────────
 CONF_NORDPOOL_ENTITY = "nordpool_entity"
@@ -222,6 +222,16 @@ CONF_AUXHEATER_STATUS_ENTITY = "auxheater_status_entity"
 CONF_AUXHEATER_LEVEL_ENTITY = "auxheater_level_entity"
 CONF_AUXHEATER_RATED_KW = "auxheater_rated_kw"
 DEFAULT_AUXHEATER_RATED_KW = 8.83  # kW – regression av nivå mot energiräknaren, 22 dygns data
+
+# Larmbevakning (heat_pump_alarm.py). EMS-ESP: sensor.boiler_hpactivity,
+# sensor.boiler_lastcode, sensor.boiler_nrgconscompheating,
+# sensor.boiler_auxelecheatnrgconsheating. Notistjänsten skrivs som
+# "notify.mobile_app_xxx"; tom = bara HA-notis.
+CONF_HEAT_PUMP_ACTIVITY_ENTITY = "heat_pump_activity_entity"
+CONF_HEAT_PUMP_ERROR_CODE_ENTITY = "heat_pump_error_code_entity"
+CONF_COMPRESSOR_HEATING_ENERGY_ENTITY = "compressor_heating_energy_entity"
+CONF_AUX_HEATING_ENERGY_ENTITY = "aux_heating_energy_entity"
+CONF_HEAT_PUMP_ALARM_NOTIFY = "heat_pump_alarm_notify_service"
 
 # ── Prisplanering ─────────────────────────────────────────────────────────────
 CONF_YESTERDAY_CONSUMPTION_ENTITY = "yesterday_consumption_entity"

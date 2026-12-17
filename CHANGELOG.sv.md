@@ -4,6 +4,14 @@ Alla nämnvärda ändringar i Smart Energy Manager. Se [README.sv.md](README.sv.
 
 Backtestsiffror är besparing mot ett hus utan batteri. Från 0.9.81 är de lagerjusterade (energin kvar i batteriet räknas med): sommar = `testdata/history`, vinter = jan–apr 2026, "utan facit" = 27 okt–10 nov och 10–14 nov med riktiga Solcast-prognoser.
 
+## 0.9.93 – 2026-12-16 – Larmbevakning av värmepumpen
+
+**Nytt**
+- SEM bevakar värmepumpens kompressor och larmar när den står still på grund av ett fel, eller när elpatronen har värmt huset i 6 timmar medan kompressorns elräknare stått still. Du får en notis i Home Assistant och, om en notistjänst är angiven, i mobilen när larmet börjar och när det upphör, med felkod, starttid och uppskattad merkostnad per dygn. SEM återställer aldrig pannan.
+- Nya entiteter: "Värmepump i larm" (binär sensor med källa, kod och starttid som attribut) och "Elpatron uppvärmning senaste dygnet" (kWh). Ange pannans fyra entiteter och notistjänsten under Alternativ → "Elpanna / Värmepump".
+
+**Verifierat:** pytest 114 (med och utan Home Assistant) · backtest oförändrad (sommar 212,95 · vinter 1 357,69 kr)
+
 ## 0.9.92 – 2026-12-08 – Planeringskortet visar senaste dygnet, Sonnens tapp loggas
 
 **Nytt**

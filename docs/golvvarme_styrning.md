@@ -335,6 +335,26 @@ Slutsatser:
 - **Förvärmningen en solig dag var fel.** Den köpte ~1,6 kWh el extra (~1,6 kr) 08–11. Mitt på dagen värmde solen ändå rummen till börvärdet, ventilerna stängde och golvvärmen föll till 1,5 kW. `avg_temp` toppade bara 0,08 K över lördagen. Förvärmning bör bara göras när Solcast inte väntar sig nämnvärd sol, och den kräver höjda rumsbörvärden. Annars stänger termostaterna och värmen hamnar som övertemperatur i de rum som redan är öppna.
 - Automationen `sem_test_g0_golvvarme` är borttagen efter testet.
 
+### 4.8 H0: värdet av en sänkning när batteriet är slut (1 nov–16 dec 2026)
+
+Fråga (16 dec): vad hade en prisstyrd golvvärmesänkning varit värd de timmar då batteriet inte räckte, med zoner för tomma rum, sovrum och vistelserum som nästa steg?
+
+**Data:** timstatistik från HA (import `elmatare_active_energy_import_q1_q4`, min-SOC, `ivt_total_active_power`, utetemp) och spotpris SE3 per kvart från elprisetjustnu.se (recordern sparar bara 10 dygns tillstånd; priset stämmer mot HA inom 0,1 öre). Köppris 1,25 × (spot + 0,749). Skript: scratchpad `h0_analysis.py` (inte i repot).
+
+**Modell** (från 4.6–4.7): sänkningen minskar värmepumpens el med 60 %, högst 3 kWh per tillfälle, 1–6 h i följd. Återhämtningen kostar samma el + 10 % i de billigaste timmarna inom 6 h efter, högst +1,5 kW per timme. Bara timmar där batteriet är slut räknas (SOC ≤ 10 % och import ≥ 0,5 kWh). En sänkning per dygn, perfekt framförhållning – en övre gräns.
+
+| Period | Batteriet slut | Utan batterivillkor |
+|---|---|---|
+| Nov (30 dygn, kompressorn gick) | **7,00 kr** | 85,38 kr |
+| 1–16 dec (kompressorlarm från 3 dec) | 27,02 kr | 35,44 kr |
+
+- 20 av 46 dygn hade något värde, 5 hade minst 1 kr/kWh mellan sänkning och återhämtning.
+- Bästa dygn: 4 dec +8,60 kr (17–20, 6,24 → 3,07 kr/kWh), 14 dec +7,17 kr (17–19, 5,65 → 2,97), 7 dec +3,60, 9 dec +3,27.
+- December är inte representativ: kompressorn stod i larm 3–16 dec och patronen värmde (COP 1). Där sparar varje sänkt kWh värme en hel kWh el, vilket modellen inte ens räknar med.
+- **Slutsats:** med fungerande kompressor är sänkningen när batteriet är slut värd ~5–10 kr per månad, grovt 30–60 kr per uppvärmningssäsong. Zonstyrningen (H1–H2) byggs inte; beslutet 2026-11-23 står sig. Tomma rum (Emmas gamla, sovrum Olivia, kök) står redan idle över sina börvärden och värms nerifrån, så en permanent sänkning där sparar nästan inget; effekten finns i rummen som värmer (allrum 22 °C, badrum 22 °C, badrum uppe, tv-rum, gamla kontoret).
+
+**Kompressorlarmet:** se docs/decisions.md 2026-12-16. Värmepumpens el 4–16 dec var ~1 050 kWh (55–66 kWh/dygn vid +4 °C, 104–119 kWh vid −4…−7 °C) mot 27–34 kWh/dygn vid −3…0 °C i slutet av november.
+
 ---
 
 ## 5. Slutsatser för styrningen

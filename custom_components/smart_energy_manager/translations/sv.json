@@ -86,7 +86,12 @@
           "auxheater_level_entity": "Elpatronens effektnivå (%, valfri)",
           "auxheater_rated_kw": "Elpatronens märkeffekt (kW, standard 8.83)",
           "boiler_pvmaxcomp_entity": "Pannans soldriftläge - kompressor-maxeffekt-tak (number.boiler_pvmaxcomp) - steg 7 punkt 5",
-          "boiler_pvmaxcomp_max_kw": "Pannans soldriftläge - max kompressoreffekt (kW, standard 25)"
+          "boiler_pvmaxcomp_max_kw": "Pannans soldriftläge - max kompressoreffekt (kW, standard 25)",
+          "heat_pump_activity_entity": "Kompressorns aktivitet (larmbevakning, t.ex. sensor.boiler_hpactivity)",
+          "heat_pump_error_code_entity": "Pannans senaste felkod (larmbevakning, t.ex. sensor.boiler_lastcode)",
+          "compressor_heating_energy_entity": "Kompressorns elräknare uppvärmning (kWh, t.ex. sensor.boiler_nrgconscompheating)",
+          "aux_heating_energy_entity": "Elpatronens elräknare uppvärmning (kWh, t.ex. sensor.boiler_auxelecheatnrgconsheating)",
+          "heat_pump_alarm_notify_service": "Notistjänst vid värmepumpslarm (t.ex. notify.mobile_app_telefon, tom = bara HA-notis)"
         }
       },
       "legionella": {
@@ -234,7 +239,12 @@
           "auxheater_level_entity": "Elpatronens effektnivå (%, valfri)",
           "auxheater_rated_kw": "Elpatronens märkeffekt (kW, standard 8.83)",
           "boiler_pvmaxcomp_entity": "Pannans soldriftläge - kompressor-maxeffekt-tak (number.boiler_pvmaxcomp) - steg 7 punkt 5",
-          "boiler_pvmaxcomp_max_kw": "Pannans soldriftläge - max kompressoreffekt (kW, standard 25)"
+          "boiler_pvmaxcomp_max_kw": "Pannans soldriftläge - max kompressoreffekt (kW, standard 25)",
+          "heat_pump_activity_entity": "Kompressorns aktivitet (larmbevakning, t.ex. sensor.boiler_hpactivity)",
+          "heat_pump_error_code_entity": "Pannans senaste felkod (larmbevakning, t.ex. sensor.boiler_lastcode)",
+          "compressor_heating_energy_entity": "Kompressorns elräknare uppvärmning (kWh, t.ex. sensor.boiler_nrgconscompheating)",
+          "aux_heating_energy_entity": "Elpatronens elräknare uppvärmning (kWh, t.ex. sensor.boiler_auxelecheatnrgconsheating)",
+          "heat_pump_alarm_notify_service": "Notistjänst vid värmepumpslarm (t.ex. notify.mobile_app_telefon, tom = bara HA-notis)"
         }
       },
       "legionella_opts": {
@@ -419,6 +429,9 @@
       },
       "plan_executor_discharge": {
         "name": "Plan executor: urladdning"
+      },
+      "aux_heating_24h": {
+        "name": "Elpatron uppvärmning senaste dygnet"
       }
     },
     "switch": {
@@ -451,6 +464,11 @@
         "state": {
           "none": "Ingen bil vald"
         }
+      }
+    },
+    "binary_sensor": {
+      "heat_pump_alarm": {
+        "name": "Värmepump i larm"
       }
     }
   },

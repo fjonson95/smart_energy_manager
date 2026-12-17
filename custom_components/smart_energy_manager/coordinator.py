@@ -22,6 +22,8 @@ from .const import (
     CONF_HOT_WATER_TEMP_ENTITY, CONF_LEGIONELLA_SWITCH,
     CONF_EXTRA_HOT_WATER_MAX_TEMP, CONF_EXTRA_HOT_WATER_MIN_TEMP, CONF_LEGIONELLA_TARGET_TEMP,
     CONF_AUXHEATER_STATUS_ENTITY, CONF_AUXHEATER_LEVEL_ENTITY, CONF_AUXHEATER_RATED_KW, DEFAULT_AUXHEATER_RATED_KW,
+    CONF_HEAT_PUMP_ACTIVITY_ENTITY, CONF_HEAT_PUMP_ERROR_CODE_ENTITY,
+    CONF_COMPRESSOR_HEATING_ENERGY_ENTITY, CONF_AUX_HEATING_ENERGY_ENTITY, CONF_HEAT_PUMP_ALARM_NOTIFY,
     CONF_EXTRA_HOT_WATER_MIN_RUNTIME_MINUTES,
     DEFAULT_EXTRA_HOT_WATER_MAX_TEMP, DEFAULT_EXTRA_HOT_WATER_MIN_TEMP, DEFAULT_LEGIONELLA_TARGET_TEMP,
     DEFAULT_EXTRA_HOT_WATER_MIN_RUNTIME_MINUTES,
@@ -74,6 +76,7 @@ from .dp_planner import DPPlanner, calibrated_daily_levels, plan_if_fresh
 from .legionella import LegionellaManager
 from .savings_tracker import DailySavingsTracker
 from .solar_snow import SnowState, solar_factors, update_snow_state
+from .heat_pump_alarm import ENERGY_WINDOW, HeatPumpAlarmMonitor
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -227,6 +230,12 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
         self._solar_factors: dict = {}
         self._plan_snow_sig: tuple = (False, 1.0)
 
+        # Värmepumpens larmbevakning: räknarproverna och ett pågående larm
+        # överlever omstart, så att samma larm inte aviseras igen.
+        self._hp_alarm = HeatPumpAlarmMonitor()
+        self._hp_alarm_store = Store(hass, 1, f"{DOMAIN}_heat_pump_alarm")
+        self._hp_alarm_samples_saved: int = 0
+
         # Produktionskvot (P3-2): rullande 3-dygns kvot faktisk/prognos
         # solproduktion – upptäcker snötäckta/nedsmutsade paneler som
         # Solcast-prognosen inte känner till. Sparas i HA Store.
@@ -341,6 +350,7 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
         await self._load_savings_store()
         await self._load_heating_backup_store()
         await self._load_snow_store()
+        await self._load_hp_alarm_store()
         await super().async_config_entry_first_refresh()
 
     async def _remove_retired_stores(self) -> None:
@@ -361,6 +371,83 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
                 since=data.get("since"),
                 cleared_on=data.get("cleared_on"),
             )
+
+    async def _load_hp_alarm_store(self) -> None:
+        data = await self._hp_alarm_store.async_load()
+        if isinstance(data, dict):
+            self._hp_alarm = HeatPumpAlarmMonitor.from_dict(data)
+            self._hp_alarm_samples_saved = len(self._hp_alarm.samples)
+
+    async def _check_heat_pump_alarm(self, now: datetime, buy_price: float) -> None:
+        c = self._config
+        activity_entity = c.get(CONF_HEAT_PUMP_ACTIVITY_ENTITY)
+        comp_entity = c.get(CONF_COMPRESSOR_HEATING_ENERGY_ENTITY)
+        aux_entity = c.get(CONF_AUX_HEATING_ENERGY_ENTITY)
+        if not (activity_entity or (comp_entity and aux_entity)):
+            return
+        activity_state = self.hass.states.get(activity_entity) if activity_entity else None
+        if activity_entity and self._entity_not_ready_yet(activity_state):
+            return
+        code_entity = c.get(CONF_HEAT_PUMP_ERROR_CODE_ENTITY)
+        code_state = self.hass.states.get(code_entity) if code_entity else None
+        m = self._hp_alarm
+        event = m.update(
+            now,
+            activity_state.state if activity_state else None,
+            code_state.state if code_state else None,
+            self._get_state_float(comp_entity, default=None) if comp_entity else None,
+            self._get_state_float(aux_entity, default=None) if aux_entity else None,
+        )
+        if event or len(m.samples) != self._hp_alarm_samples_saved:
+            self._hp_alarm_samples_saved = len(m.samples)
+            self.hass.async_create_task(self._hp_alarm_store.async_save(m.to_dict()))
+        if event == "started":
+            local = dt_util.as_local(m.since) if m.since else None
+            since = f"{local.day}/{local.month} {local:%H:%M}" if local else "okänt"
+            cost = m.extra_cost_per_day_sek(now, buy_price)
+            reason = (
+                f"pannan rapporterar kompressorlarm{f' {m.code}' if m.code else ''}"
+                if m.source == "larm"
+                else f"elpatronen har värmt huset {m.aux_heating_kwh(now, ENERGY_WINDOW) or 0:.0f} kWh "
+                     f"senaste {ENERGY_WINDOW.total_seconds() / 3600:.0f} h medan kompressorn stått still"
+            )
+            message = (
+                f"Värmepumpens kompressor går inte sedan {since}: {reason}. "
+                "Huset värms med elpatronen, ungefär tre gånger dyrare."
+                + (f" Uppskattad merkostnad {cost:.0f} kr/dygn." if cost else "")
+                + " Kontrollera pannan och utedelen."
+            )
+            _LOGGER.warning("Värmepumpslarm: %s", message)
+            await self._send_hp_alarm_notice("⚠️ Värmepumpen i larm", message)
+        elif event == "ended":
+            _LOGGER.warning("Värmepumpslarmet har upphört – kompressorn är tillbaka")
+            await self.hass.services.async_call(
+                "persistent_notification", "dismiss",
+                {"notification_id": "sem_heat_pump_alarm"}, blocking=False,
+            )
+            await self._send_hp_alarm_notice(
+                "✅ Värmepumpen igång igen", "Kompressorlarmet har upphört.", persistent=False,
+            )
+
+    async def _send_hp_alarm_notice(self, title: str, message: str, persistent: bool = True) -> None:
+        if persistent:
+            await self.hass.services.async_call(
+                "persistent_notification", "create",
+                {"title": title, "message": message, "notification_id": "sem_heat_pump_alarm"},
+                blocking=False,
+            )
+        service = (self._config.get(CONF_HEAT_PUMP_ALARM_NOTIFY) or "").strip()
+        if not service:
+            return
+        domain, _, name = service.partition(".")
+        if not name:
+            domain, name = "notify", domain
+        try:
+            await self.hass.services.async_call(
+                domain, name, {"title": title, "message": message}, blocking=False,
+            )
+        except Exception as err:
+            _LOGGER.warning("Kunde inte skicka värmepumpsnotis via %s: %s", service, err)
 
     def _solcast_today_energy(self, now: datetime) -> tuple[float, float]:
         """(prognos hittills idag, prognos senaste timmen) i kWh ur Solcasts
@@ -1860,6 +1947,7 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
             await self._notify_car_selection_needed(decision.chargers_needing_selection)
 
         await self._check_battery_operating_mode()
+        await self._check_heat_pump_alarm(now, state.buy_price_sek_kwh)
         # Manual: EnergyController.compute() returnerar en tom ControlDecision
         # (alla fält på sitt default-värde: 0 W, enable=False) för att signalera
         # "inga beslut fattas" - men _execute_decision() skriver blint det den
@@ -1916,6 +2004,7 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
             "pv_production_ratio": pv_production_ratio,
             "daily_savings": self._savings.today_summary(),
             "daily_savings_history": self._savings.history,
+            "heat_pump_alarm": self._hp_alarm,
         }
 
     async def _update_forecast_temps(self) -> None:

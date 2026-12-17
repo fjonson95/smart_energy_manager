@@ -86,7 +86,12 @@
           "auxheater_level_entity": "Aux heater power level (%, optional)",
           "auxheater_rated_kw": "Aux heater rated power (kW, default 8.83)",
           "boiler_pvmaxcomp_entity": "Boiler solar-mode compressor max power ceiling (number.boiler_pvmaxcomp) - step 7 point 5",
-          "boiler_pvmaxcomp_max_kw": "Boiler solar-mode max compressor power (kW, default 25)"
+          "boiler_pvmaxcomp_max_kw": "Boiler solar-mode max compressor power (kW, default 25)",
+          "heat_pump_activity_entity": "Compressor activity (alarm monitoring, e.g. sensor.boiler_hpactivity)",
+          "heat_pump_error_code_entity": "Boiler last error code (alarm monitoring, e.g. sensor.boiler_lastcode)",
+          "compressor_heating_energy_entity": "Compressor heating energy counter (kWh, e.g. sensor.boiler_nrgconscompheating)",
+          "aux_heating_energy_entity": "Aux heater heating energy counter (kWh, e.g. sensor.boiler_auxelecheatnrgconsheating)",
+          "heat_pump_alarm_notify_service": "Notify service for heat pump alarms (e.g. notify.mobile_app_phone, empty = HA notification only)"
         }
       },
       "legionella": {
@@ -234,7 +239,12 @@
           "auxheater_level_entity": "Aux heater power level (%, optional)",
           "auxheater_rated_kw": "Aux heater rated power (kW, default 8.83)",
           "boiler_pvmaxcomp_entity": "Boiler solar-mode compressor max power ceiling (number.boiler_pvmaxcomp) - step 7 point 5",
-          "boiler_pvmaxcomp_max_kw": "Boiler solar-mode max compressor power (kW, default 25)"
+          "boiler_pvmaxcomp_max_kw": "Boiler solar-mode max compressor power (kW, default 25)",
+          "heat_pump_activity_entity": "Compressor activity (alarm monitoring, e.g. sensor.boiler_hpactivity)",
+          "heat_pump_error_code_entity": "Boiler last error code (alarm monitoring, e.g. sensor.boiler_lastcode)",
+          "compressor_heating_energy_entity": "Compressor heating energy counter (kWh, e.g. sensor.boiler_nrgconscompheating)",
+          "aux_heating_energy_entity": "Aux heater heating energy counter (kWh, e.g. sensor.boiler_auxelecheatnrgconsheating)",
+          "heat_pump_alarm_notify_service": "Notify service for heat pump alarms (e.g. notify.mobile_app_phone, empty = HA notification only)"
         }
       },
       "legionella_opts": {
@@ -419,6 +429,9 @@
       },
       "plan_executor_discharge": {
         "name": "Plan executor: discharge"
+      },
+      "aux_heating_24h": {
+        "name": "Aux heater heating last 24 h"
       }
     },
     "switch": {
@@ -451,6 +464,11 @@
         "state": {
           "none": "No car selected"
         }
+      }
+    },
+    "binary_sensor": {
+      "heat_pump_alarm": {
+        "name": "Heat pump alarm"
       }
     }
   },

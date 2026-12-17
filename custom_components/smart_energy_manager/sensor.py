@@ -101,6 +101,10 @@ async def async_setup_entry(
     if coordinator._config.get(CONF_BATTERY_AC_DISCHARGE_ENERGY_ENTITY):
         entities.append(BatteryEquivalentCyclesSensor(coordinator, entry))
 
+    from .const import CONF_COMPRESSOR_HEATING_ENERGY_ENTITY, CONF_AUX_HEATING_ENERGY_ENTITY
+    if coordinator._config.get(CONF_COMPRESSOR_HEATING_ENERGY_ENTITY) and coordinator._config.get(CONF_AUX_HEATING_ENERGY_ENTITY):
+        entities.append(AuxHeating24hSensor(coordinator, entry))
+
     # Plansensorer (plan vs faktisk)
     entities += [
         DayPlanActionSensor(coordinator, entry),
@@ -430,6 +434,29 @@ class DailySavingsSensor(_BaseEnergySensor):
         attrs["last_30_days_savings_sek"] = round(sum(h.get("savings_sek", 0.0) for h in history), 2)
         attrs["history"] = [[h["date"], h["savings_sek"]] for h in history]
         return attrs
+
+
+class AuxHeating24hSensor(_BaseEnergySensor):
+    """Elpatronens el till uppvärmning senaste 24 h (pannans räknare, hel-kWh).
+    Tom tills larmbevakningen har prover ett dygn bakåt."""
+    _attr_unique_id = "sem_aux_heating_24h"
+    _attr_translation_key = "aux_heating_24h"
+    _attr_native_unit_of_measurement = "kWh"
+    _attr_device_class = SensorDeviceClass.ENERGY
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_icon = "mdi:heating-coil"
+
+    @property
+    def native_value(self):
+        m = (self.coordinator.data or {}).get("heat_pump_alarm")
+        return m.aux_heating_kwh(dt_util.now(), timedelta(hours=24)) if m else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        m = (self.coordinator.data or {}).get("heat_pump_alarm")
+        if not m:
+            return {}
+        return {"compressor_heating_24h_kwh": m.compressor_kwh(dt_util.now(), timedelta(hours=24))}
 
 
 class SmartEnergyHouseLoadSensor(_BaseEnergySensor):

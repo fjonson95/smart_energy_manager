@@ -4,6 +4,14 @@ All notable changes to Smart Energy Manager. See [README.md](README.md) for the 
 
 Backtest figures are savings against a house without a battery. From 0.9.81 they are inventory-adjusted (energy left in the battery counts): summer = `testdata/history`, winter = Jan–Apr 2026, "without hindsight" = 27 Oct–10 Nov and 10–14 Nov with real Solcast forecasts.
 
+## 0.9.93 – 2026-12-16 – Heat pump alarm monitoring
+
+**New**
+- SEM watches the heat pump compressor and raises an alarm when it is stopped by a fault, or when the aux heater has heated the house for 6 hours while the compressor's energy counter stood still. You get a Home Assistant notification and, if you set a notify service, a phone notification when the alarm starts and when it ends, with the error code, start time and estimated extra cost per day. SEM never resets the boiler.
+- New entities: "Heat pump alarm" (binary sensor with source, code and start time as attributes) and "Aux heater heating last 24 h" (kWh). Set the four boiler entities and the notify service under Options → "Elpanna / Värmepump" (boiler / heat pump).
+
+**Verified:** pytest 114 (with and without Home Assistant) · backtests unchanged (summer 212.95 · winter 1 357.69 kr)
+
 ## 0.9.92 – 2026-12-08 – Energy plan card shows the past day, Sonnen dropouts logged
 
 **New**

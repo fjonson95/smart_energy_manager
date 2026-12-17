@@ -979,3 +979,23 @@ Info-raden från 0.9.90 syntes inte med HA:s standardnivå (se 2026-12-03), och 
 **Spår till orsaken:** Sonnen svarade `401 Unauthorized` på SEM:s skrivning av laddeffekten 5 dec 01:05:18 och 7 dec 01:05:11 (en misslyckad cykel vardera), och tappet 1 dec slutade ~01:05. Hypotes, inte bekräftad: Sonnen-integrationen eller batteriet förnyar sin token runt 01:05. Varningarna och 401-raderna jämförs över några nätter innan något ändras.
 
 **Läget 4–8 dec:** besparing +86,54 (4 dec, kvällstopp 4–5 kr), −0,97, +7,66, −3,00 kr – spot 155–200 öre hela dygnet 5 och 7 dec, så cykling lönade sig inte. 30 dygn +583 kr. Nätladdning natten till 8 dec: L1/L3 stadigt 14,5–15,2 A; fyra korta toppar 19–23 A när patronen (L1/L3) startade, borta nästa cykel.
+
+## 2026-12-16 – H0: golvvärmesänkning när batteriet är slut, och kompressorlarmet 3–16 dec
+
+**H0 (zonstyrd sänkning vid höga priser):** analys 1 nov–16 dec i docs/golvvarme_styrning.md 4.8. Med fungerande kompressor (november) var en sänkning de timmar batteriet var slut värd 7 kr på 30 dygn med facit; utan batterivillkor 85 kr. **Beslut:** H1–H2 (zoner, prisstyrd sänkning) byggs inte; beslutet 2026-11-23 står sig.
+
+**Kompressorlarm:** `sensor.boiler_lastcode` = `H01(5293) 03.12.2026 13:00 - now`, `sensor.boiler_hpactivity` = `compressor alarm`. Kompressorn (`ivt_phase_a`, L2) låg på 0,2 A i dygnsmedel från 4 dec, `boiler_hppower` 0; patronen (L1/L3, `auxheaterlevel` 24–54 % i dygnsmedel) värmde ensam. Värmepumpens el 4–16 dec ~1 050 kWh mot ~1/3 med kompressorn (COP ~3): **~700 kWh extra, grovt 1 500–2 000 kr**. Upptäcktes först i H0-analysen, 13 dygn efter. Larmet avslutades 16 dec 20:49 (återställt), kompressorn startade 20:50; ny kod `H01(5445) 16.12.2026 20:51 - now` med kompressorn igång. Kod 5293 och 5445 finns inte i installationsmanualen för AirModule. Fasvarningarna "inget mer att strypa" och topparna 19–23 A på L1/L3 från 5 dec var patronen.
+
+**Plan: larmbevakning för värmepumpen (byggd i 0.9.93, notis till `notify.mobile_app_sm_s926b`)**
+
+Mål: ett larm som stoppar kompressorn ska synas inom en halvtimme, inte efter två veckor.
+
+1. **Upptäckt** (ren funktion, testbar utan HA):
+   - *Larm:* `boiler_hpactivity` = `compressor alarm` i minst 10 min.
+   - *Felkod:* `boiler_lastcode` slutar på `- now` (aktiv kod); koden och starttiden tolkas ur texten (`H01(5293) 03.12.2026 13:00 - now`). En aktiv kod medan kompressorn går (5445 den 16 dec) är bara information.
+   - *Energikontroll* (fångar larm som inte syns i koden): senaste 24 h värmde patronen (`auxelecheatnrgconsheating` ökar, eller `auxheaterlevel` > 0) medan kompressorns elräknare (`nrgconscompheating`) stod still och utetemperaturen var över `mintempsilent`/kompressorns gräns. Legionella och varmvattnets patrondrift räknas bort.
+2. **Avisering:** persistent notification i HA plus valfri `notify`-tjänst (konfigurerbar, t.ex. `notify.mobile_app_sm_s926b`), en gång när larmet börjar och en när det upphör, med kod, starttid och uppskattad merkostnad per dygn. Ingen återställning av pannan från SEM.
+3. **Entiteter:** `binary_sensor` "Värmepump i larm" (attribut: kod, sedan, källa larm/energi), `sensor` "Patronens el senaste dygnet". Översättningar sv/en, konfigurationsnycklar för entiteterna (förval EMS-ESP-namnen ovan) och notify-tjänsten.
+4. **Planen:** under larm är uppvärmningen ~3 gånger dyrare per kWh värme. Första steget ändrar inget i DP; lastprognosen följer redan den verkliga förbrukningen. Prövas separat om larm blir vanliga.
+5. **Verifiering:** test som spelar upp 3 dec (larm), 16 dec (återställning + 5445 med kompressorn igång) och en vanlig Legionella-körning (patron utan larm, ska inte ge avisering). Skarpt: aviseringen provas med ett konstgjort tillstånd i HA (Developer Tools → States) innan den lämnas på.
+

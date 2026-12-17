@@ -32,6 +32,8 @@ custom_components/smart_energy_manager/
   heat_planner.py       # Rena funktioner för värmepump/varmvatten (steg 7)
   savings_tracker.py    # Daglig besparing mot hus utan batteri
   solar_snow.py         # Ren logik – snötäckta paneler: solfaktor per dygn till planen
+  heat_pump_alarm.py    # Ren logik – värmepumpens kompressorlarm och patron-energikontroll
+  binary_sensor.py      # "Värmepump i larm"
   sensor.py             # Alla HA-sensorer inkl. batterikostnadsackumulatorer
   legionella.py         # Legionella-schemaläggning för varmvatten
   select.py             # Bilvals-entitet per laddare
@@ -100,6 +102,9 @@ docs/decisions.md       # Daterade beslut och flyttade incidentberättelser (P01
 
 ### Extra VV – kompressor eller patron
 `switch.thermostat_dhw_charge…` (Extra VV) startar pannans egen varmvattenladdning; pannan väljer kompressorn (~3,5 kW, `heat_pump_phase`) när tanken är under `DHW_COMPRESSOR_MAX_TANK_TEMP_C` (47 °C) och annars patronen (~5,8 kW mellan `heat_pump_patron_phases`). `EnergyController._hot_water_expected_load()` modellerar det; fasskyddet lägger till förväntad last vid start och drar bara bort uppmätt drag (`heat_pump_phase_current_a`) vid stopp. Dumpen kräver full täckning, lönsamhet mot säljpris (patron: snittköp/3,5) och räknar tillbaka sin egen last; `extra_hot_water_hard_stop` går förbi coordinatorns minimitid. Se `docs/decisions.md` 2026-10-24.
+
+### Larmbevakning av värmepumpen
+`heat_pump_alarm.HeatPumpAlarmMonitor` (ren logik) larmar när pannans kompressoraktivitet visar "alarm" i ≥ 10 min, eller när patronens uppvärmningsräknare ökat ≥ 5 kWh på 6 h medan kompressorns stått still och kompressorn inte går. Upphör när aktiviteten inte längre är larm (unavailable räknas inte) respektive när kompressorn går eller dess räknare ökar. `coordinator._check_heat_pump_alarm()` skickar HA-notis + valfri notify-tjänst vid start/slut; prover och larmläge sparas i `.storage/smart_energy_manager_heat_pump_alarm`. En aktiv felkod medan kompressorn går är bara attribut. Bakgrund: kompressorlarmet 3–16 dec 2026, `docs/decisions.md` 2026-12-16.
 
 ### EV-vakthund
 Om bil är vald, laddning är beordrad men `charger_power < 50 W` i >5 minuter → `_active_cars[charger_name]` återställs till `NO_CAR_SELECTED`. Hanteras i `coordinator._build_charger_states()` via `_charge_command_times`.
