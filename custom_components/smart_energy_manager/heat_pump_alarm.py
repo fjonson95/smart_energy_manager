@@ -6,6 +6,10 @@ pannans egen kompressoraktivitet ("compressor alarm") och en energikontroll som
 fångar fall där pannan inte säger något: patronen har värmt huset i 6 h medan
 kompressorns elräknare stått still. Räknarna är pannans uppvärmningsräknare
 (inte varmvatten), så Legionella och varmvattnets patrondrift räknas inte.
+
+En tredje väg kom efter natten 17 dec: kompressorn löste ut 11 gånger 01:54–05:40
+(A01(5514), 30–40 s larm, omstart efter ~6 min). Inget enskilt larm nådde 10 min
+och kompressorns räknare steg hela tiden, så återkommande larm räknas för sig.
 """
 from __future__ import annotations
 
@@ -23,8 +27,11 @@ ENERGY_MAX_COMP_KWH = 0.5
 SAMPLE_INTERVAL = timedelta(minutes=15)
 SAMPLE_KEEP = timedelta(hours=25)
 COMPRESSOR_COP = 3.0
+REPEAT_WINDOW = timedelta(hours=2)
+REPEAT_MIN_TRIPS = 3
 
 SOURCE_ALARM = "larm"
+SOURCE_REPEAT = "återkommande"
 SOURCE_ENERGY = "energi"
 
 _UNKNOWN = ("", "unavailable", "unknown", "none")
@@ -63,6 +70,8 @@ class HeatPumpAlarmMonitor:
         self._alarm_seen_at: Optional[datetime] = None
         self._comp_at_start: Optional[float] = None
         self.samples: list[tuple[datetime, float, float]] = []
+        self.trips: list[datetime] = []
+        self.trip_codes: list[str] = []
 
     def update(
         self,
@@ -83,13 +92,22 @@ class HeatPumpAlarmMonitor:
         if alarm_now:
             if self._alarm_seen_at is None:
                 self._alarm_seen_at = now
+                self.trips.append(now)
+            if self.active_code is not None and self.active_code.code not in self.trip_codes:
+                self.trip_codes.append(self.active_code.code)
         elif known:
             self._alarm_seen_at = None
+        self.trips = [t for t in self.trips if now - t < REPEAT_WINDOW]
+        if not self.trips:
+            self.trip_codes = []
         activity_alarm = self._alarm_seen_at is not None and now - self._alarm_seen_at >= ALARM_CONFIRM
+        repeat_alarm = len(self.trips) >= REPEAT_MIN_TRIPS
 
         if not self.active:
             if activity_alarm:
                 source, since = SOURCE_ALARM, self._alarm_seen_at
+            elif repeat_alarm:
+                source, since = SOURCE_REPEAT, self.trips[0]
             elif not running and self._energy_alarm(now, comp_kwh, aux_kwh):
                 source, since = SOURCE_ENERGY, now - ENERGY_WINDOW
             else:
@@ -97,7 +115,9 @@ class HeatPumpAlarmMonitor:
             if self.active_code is not None:
                 since = min(since, self.active_code.since)
             self.active, self.source, self.since = True, source, since
-            self.code = self.active_code.code if self.active_code else None
+            self.code = self.active_code.code if self.active_code else (
+                self.trip_codes[-1] if self.trip_codes else None
+            )
             self._comp_at_start = comp_kwh
             return "started"
 
@@ -106,9 +126,16 @@ class HeatPumpAlarmMonitor:
         if activity_alarm:
             self.source = SOURCE_ALARM
             return None
+        if repeat_alarm and self.source == SOURCE_ENERGY:
+            self.source = SOURCE_REPEAT
         if self.source == SOURCE_ALARM:
             # Ett kort glapp mot EMS-ESP (unavailable) är inte en återställning.
             ended = known and not alarm_now
+            if ended and repeat_alarm:
+                self.source = SOURCE_REPEAT
+                return None
+        elif self.source == SOURCE_REPEAT:
+            ended = not alarm_now and not self.trips
         else:
             comp_moved = (
                 comp_kwh is not None and self._comp_at_start is not None and comp_kwh > self._comp_at_start
@@ -174,6 +201,8 @@ class HeatPumpAlarmMonitor:
             "code": self.code,
             "comp_at_start": self._comp_at_start,
             "samples": [[t.isoformat(), c, a] for t, c, a in self.samples],
+            "trips": [t.isoformat() for t in self.trips],
+            "trip_codes": list(self.trip_codes),
         }
 
     @classmethod
@@ -186,6 +215,8 @@ class HeatPumpAlarmMonitor:
             m.code = data.get("code")
             m._comp_at_start = data.get("comp_at_start")
             m.samples = [(datetime.fromisoformat(t), float(c), float(a)) for t, c, a in data.get("samples", [])]
+            m.trips = [datetime.fromisoformat(t) for t in data.get("trips", [])]
+            m.trip_codes = [str(c) for c in data.get("trip_codes", [])]
         except (TypeError, ValueError, KeyError):
             return cls()
         return m

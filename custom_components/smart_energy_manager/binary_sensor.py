@@ -15,7 +15,7 @@ from .const import (
     CONF_HEAT_PUMP_ACTIVITY_ENTITY, DOMAIN,
 )
 from .coordinator import SmartEnergyCoordinator
-from .heat_pump_alarm import ENERGY_WINDOW
+from .heat_pump_alarm import ENERGY_WINDOW, REPEAT_WINDOW
 
 
 async def async_setup_entry(
@@ -70,6 +70,8 @@ class HeatPumpAlarmBinarySensor(CoordinatorEntity, BinarySensorEntity):
             "code": m.code,
             "active_code": m.active_code.code if m.active_code else None,
             "active_code_since": m.active_code.since.isoformat() if m.active_code else None,
+            "trips_2h": len([t for t in m.trips if now - t < REPEAT_WINDOW]),
+            "trip_codes": list(m.trip_codes),
             "aux_heating_6h_kwh": m.aux_heating_kwh(now, ENERGY_WINDOW),
             "compressor_heating_6h_kwh": m.compressor_kwh(now, ENERGY_WINDOW),
         }

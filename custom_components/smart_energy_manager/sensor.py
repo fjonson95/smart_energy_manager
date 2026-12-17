@@ -442,7 +442,8 @@ class AuxHeating24hSensor(_BaseEnergySensor):
     _attr_unique_id = "sem_aux_heating_24h"
     _attr_translation_key = "aux_heating_24h"
     _attr_native_unit_of_measurement = "kWh"
-    _attr_device_class = SensorDeviceClass.ENERGY
+    # Rullande dygnssumma: HA tillåter inte energy + measurement, och total
+    # skulle tolkas som en räknare i energipanelen.
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_icon = "mdi:heating-coil"
 

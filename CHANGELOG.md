@@ -4,6 +4,16 @@ All notable changes to Smart Energy Manager. See [README.md](README.md) for the 
 
 Backtest figures are savings against a house without a battery. From 0.9.81 they are inventory-adjusted (energy left in the battery counts): summer = `testdata/history`, winter = Jan–Apr 2026, "without hindsight" = 27 Oct–10 Nov and 10–14 Nov with real Solcast forecasts.
 
+## 0.9.94 – 2026-12-17 – Heat pump alarm: repeated trips
+
+**New**
+- The heat pump alarm also fires when the compressor trips 3 times within 2 hours, however short each trip is. On the night of 17 Dec the compressor tripped 11 times between 01:55 and 05:40 for 30–40 seconds each and restarted on its own, which neither of the existing rules caught; you would now have been notified at 02:44. The notification lists the number of trips and the error codes, and the all-clear comes 2 hours after the last trip.
+
+**Fixed**
+- "Aux heater heating last 24 h" no longer triggers a Home Assistant warning about an energy sensor with the measurement state class.
+
+**Verified:** pytest 118 (with and without Home Assistant) · backtests unchanged (summer 212.95 · winter 1 357.69 kr)
+
 ## 0.9.93 – 2026-12-16 – Heat pump alarm monitoring
 
 **New**

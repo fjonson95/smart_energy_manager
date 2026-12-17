@@ -4,6 +4,16 @@ Alla nämnvärda ändringar i Smart Energy Manager. Se [README.sv.md](README.sv.
 
 Backtestsiffror är besparing mot ett hus utan batteri. Från 0.9.81 är de lagerjusterade (energin kvar i batteriet räknas med): sommar = `testdata/history`, vinter = jan–apr 2026, "utan facit" = 27 okt–10 nov och 10–14 nov med riktiga Solcast-prognoser.
 
+## 0.9.94 – 2026-12-17 – Värmepumpslarm: återkommande utlösningar
+
+**Nytt**
+- Värmepumpslarmet slår också till när kompressorn löser ut 3 gånger inom 2 timmar, hur korta utlösningarna än är. Natten till 17 dec löste kompressorn ut 11 gånger mellan 01:55 och 05:40, 30–40 sekunder varje gång, och startade om av sig själv, vilket ingen av de befintliga reglerna fångade; nu hade du fått en notis 02:44. Notisen anger antal utlösningar och felkoderna, och "igång igen" kommer 2 timmar efter senaste utlösningen.
+
+**Rättat**
+- "Elpatron uppvärmning senaste dygnet" ger inte längre en varning i Home Assistant om en energisensor med tillståndsklassen measurement.
+
+**Verifierat:** pytest 118 (med och utan Home Assistant) · backtest oförändrad (sommar 212,95 · vinter 1 357,69 kr)
+
 ## 0.9.93 – 2026-12-16 – Larmbevakning av värmepumpen
 
 **Nytt**

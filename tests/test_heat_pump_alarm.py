@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from custom_components.smart_energy_manager.heat_pump_alarm import (
     SOURCE_ALARM,
     SOURCE_ENERGY,
+    SOURCE_REPEAT,
     HeatPumpAlarmMonitor,
     parse_active_code,
 )
@@ -109,6 +110,109 @@ def test_store_roundtrip_keeps_alarm_and_samples():
     # Efter omstart: larmet står kvar, ingen ny start-notis.
     assert _run(m2, T0 + timedelta(minutes=20), 15, "compressor alarm", CODE_5293, 36000, 3000) == []
     assert m2.active
+
+
+# Natten 17 dec: (tid, aktivitet, lastcode) ur HA-historiken, förkortad till
+# kompressorns larm och omstarter 01:54–05:46.
+NIGHT_17 = [
+    ("01:27:18", "heating", "H01(5445) 17.12.2026 01:25 - now"),
+    ("01:54:38", "heating", "H01(5463) 17.12.2026 01:54 - now"),
+    ("01:55:08", "compressor alarm", "H01(5463) 17.12.2026 01:54 - now"),
+    ("01:55:38", "off", "A01(5514) 17.12.2026 01:54 - 17.12.2026 01:55"),
+    ("02:01:28", "heating", "A01(5514) 17.12.2026 01:54 - 17.12.2026 01:55"),
+    ("02:28:38", "heating", "A01(5514) 17.12.2026 02:27 - now"),
+    ("02:28:48", "compressor alarm", "A01(5514) 17.12.2026 02:27 - now"),
+    ("02:29:18", "off", "A01(5514) 17.12.2026 02:27 - 17.12.2026 02:28"),
+    ("02:35:08", "heating", "A01(5514) 17.12.2026 02:27 - 17.12.2026 02:28"),
+    ("02:43:48", "heating", "A01(5514) 17.12.2026 02:42 - now"),
+    ("02:43:58", "compressor alarm", "A01(5514) 17.12.2026 02:42 - now"),
+    ("02:44:23", "off", "A01(5514) 17.12.2026 02:42 - 17.12.2026 02:43"),
+    ("02:50:18", "heating", "A01(5514) 17.12.2026 02:42 - 17.12.2026 02:43"),
+    ("03:16:18", "compressor alarm", "A01(5514) 17.12.2026 03:15 - now"),
+    ("03:16:48", "off", "A01(5514) 17.12.2026 03:15 - 17.12.2026 03:16"),
+    ("03:22:38", "heating", "A01(5514) 17.12.2026 03:15 - 17.12.2026 03:16"),
+    ("03:44:18", "compressor alarm", "A01(5514) 17.12.2026 03:43 - now"),
+    ("03:44:58", "off", "A01(5514) 17.12.2026 03:43 - 17.12.2026 03:44"),
+    ("03:50:38", "heating", "A01(5514) 17.12.2026 03:43 - 17.12.2026 03:44"),
+    ("03:59:28", "compressor alarm", "A01(5514) 17.12.2026 03:58 - now"),
+    ("03:59:58", "off", "A01(5514) 17.12.2026 03:58 - 17.12.2026 03:59"),
+    ("04:05:48", "heating", "A01(5514) 17.12.2026 03:58 - 17.12.2026 03:59"),
+    ("04:30:28", "compressor alarm", "A01(5514) 17.12.2026 04:30 - now"),
+    ("04:31:08", "off", "A01(5514) 17.12.2026 04:30 - now"),
+    ("04:36:48", "heating", "A01(5514) 17.12.2026 04:30 - now"),
+    ("05:00:48", "compressor alarm", "A01(5514) 17.12.2026 05:00 - now"),
+    ("05:01:24", "off", "A01(5514) 17.12.2026 05:00 - now"),
+    ("05:07:18", "heating", "A01(5514) 17.12.2026 05:00 - now"),
+    ("05:13:18", "compressor alarm", "A01(5514) 17.12.2026 05:12 - now"),
+    ("05:13:48", "off", "A01(5514) 17.12.2026 05:12 - now"),
+    ("05:19:38", "heating", "A01(5514) 17.12.2026 05:12 - now"),
+    ("05:29:48", "compressor alarm", "A01(5514) 17.12.2026 05:29 - now"),
+    ("05:30:28", "off", "A01(5514) 17.12.2026 05:29 - 17.12.2026 05:30"),
+    ("05:36:18", "heating", "A01(5514) 17.12.2026 05:29 - 17.12.2026 05:30"),
+    ("05:40:07", "compressor alarm", "A01(5514) 17.12.2026 05:39 - now"),
+    ("05:40:38", "off", "A01(5514) 17.12.2026 05:39 - 17.12.2026 05:40"),
+    ("05:46:28", "heating", "A01(5514) 17.12.2026 05:39 - 17.12.2026 05:40"),
+]
+
+
+def _replay(m, rows, until):
+    """Uppdaterar var 30:e sekund som koordinatorn, med senast kända tillstånd."""
+    day = datetime(2026, 12, 17, tzinfo=TZ)
+    pts = [(day + timedelta(hours=int(t[:2]), minutes=int(t[3:5]), seconds=int(t[6:])), a, c) for t, a, c in rows]
+    events = []
+    t = pts[0][0]
+    i = 0
+    act = code = None
+    while t <= until:
+        while i < len(pts) and pts[i][0] <= t:
+            _, act, code = pts[i]
+            i += 1
+        ev = m.update(t, act, code, 36386.0, 3421.0)
+        if ev:
+            events.append((t, ev))
+        t += timedelta(seconds=30)
+    return events
+
+
+def test_repeated_short_trips_raise_alarm_night_17_dec():
+    m = HeatPumpAlarmMonitor()
+    until = datetime(2026, 12, 17, 8, 0, tzinfo=TZ)
+    events = _replay(m, NIGHT_17, until)
+    assert [e for _, e in events] == ["started", "ended"]
+    started, ended = events[0][0], events[1][0]
+    assert started.strftime("%H:%M") == "02:44"
+    # Två timmar efter sista utlösningen 05:40.
+    assert ended.strftime("%H:%M") == "07:40"
+
+
+def test_repeated_trips_message_data():
+    m = HeatPumpAlarmMonitor()
+    _replay(m, NIGHT_17, datetime(2026, 12, 17, 3, 20, tzinfo=TZ))
+    assert m.active and m.source == SOURCE_REPEAT
+    # Första 30 s-cykeln efter 01:55:08.
+    assert m.since == datetime(2026, 12, 17, 1, 55, 18, tzinfo=TZ)
+    assert len(m.trips) == 4
+    assert m.trip_codes == ["H01(5463)", "A01(5514)"]
+    m2 = HeatPumpAlarmMonitor.from_dict(m.to_dict())
+    assert m2.trips == m.trips and m2.trip_codes == m.trip_codes and m2.source == SOURCE_REPEAT
+
+
+def test_two_trips_are_not_enough():
+    m = HeatPumpAlarmMonitor()
+    events = _replay(m, NIGHT_17[:9], datetime(2026, 12, 17, 4, 0, tzinfo=TZ))
+    assert events == []
+    assert not m.active
+
+
+def test_long_alarm_after_repeats_and_reset_falls_back_to_repeat():
+    m = HeatPumpAlarmMonitor()
+    _replay(m, NIGHT_17[:13], datetime(2026, 12, 17, 2, 55, tzinfo=TZ))
+    assert m.source == SOURCE_REPEAT
+    t = datetime(2026, 12, 17, 3, 0, tzinfo=TZ)
+    _run(m, t, 15, "compressor alarm", "A01(5514) 17.12.2026 03:00 - now", 36386, 3421)
+    assert m.source == SOURCE_ALARM
+    assert m.update(t + timedelta(minutes=16), "heating", None, 36386, 3421) is None
+    assert m.active and m.source == SOURCE_REPEAT
 
 
 def test_aux_heating_last_24h_and_extra_cost():

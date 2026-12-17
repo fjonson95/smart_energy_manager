@@ -1,15 +1,15 @@
 # Smart Energy Manager – HACS Integration
 
-![Version](https://img.shields.io/badge/version-0.9.93-blue)
+![Version](https://img.shields.io/badge/version-0.9.94-blue)
 
 A HACS integration for Home Assistant that optimizes self-consumption of solar energy with battery, EV charger, and electric boiler/water heater.
 
 Läs detta på svenska: [README.sv.md](https://github.com/fjonson95/smart_energy_manager/blob/main/README.sv.md)
 
-## What's New in 0.9.93
+## What's New in 0.9.94
 
-- SEM raises an alarm (Home Assistant and phone notification) when the heat pump compressor stops on a fault, or when the aux heater heats the house alone for 6 hours.
-- New entities "Heat pump alarm" and "Aux heater heating last 24 h".
+- The heat pump alarm now also fires when the compressor trips 3 times within 2 hours, even if each trip is short and it restarts on its own.
+- "Aux heater heating last 24 h" no longer triggers a Home Assistant warning about its state class.
 
 Older releases: [CHANGELOG.md](CHANGELOG.md).
 

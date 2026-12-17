@@ -1,13 +1,13 @@
 # Smart Energy Manager – HACS Integration
 
-![Version](https://img.shields.io/badge/version-0.9.93-blue)
+![Version](https://img.shields.io/badge/version-0.9.94-blue)
 
 En HACS-integration för Home Assistant som optimerar egenförbrukning av solenergi med batteri, EV-laddare och elpanna/varmvattenberedare.
 
-## Nyheter i 0.9.93
+## Nyheter i 0.9.94
 
-- SEM larmar (notis i Home Assistant och i mobilen) när värmepumpens kompressor står still på grund av ett fel, eller när elpatronen värmer huset ensam i 6 timmar.
-- Nya entiteter "Värmepump i larm" och "Elpatron uppvärmning senaste dygnet".
+- Värmepumpslarmet slår nu också till när kompressorn löser ut 3 gånger inom 2 timmar, även om varje utlösning är kort och den startar om av sig själv.
+- "Elpatron uppvärmning senaste dygnet" ger inte längre en varning i Home Assistant om tillståndsklassen.
 
 Äldre versioner: [CHANGELOG.sv.md](CHANGELOG.sv.md).
 

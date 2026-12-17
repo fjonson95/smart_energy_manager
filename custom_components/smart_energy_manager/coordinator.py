@@ -76,7 +76,9 @@ from .dp_planner import DPPlanner, calibrated_daily_levels, plan_if_fresh
 from .legionella import LegionellaManager
 from .savings_tracker import DailySavingsTracker
 from .solar_snow import SnowState, solar_factors, update_snow_state
-from .heat_pump_alarm import ENERGY_WINDOW, HeatPumpAlarmMonitor
+from .heat_pump_alarm import (
+    ENERGY_WINDOW, REPEAT_WINDOW, SOURCE_ALARM, SOURCE_REPEAT, HeatPumpAlarmMonitor,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -391,6 +393,7 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
         code_entity = c.get(CONF_HEAT_PUMP_ERROR_CODE_ENTITY)
         code_state = self.hass.states.get(code_entity) if code_entity else None
         m = self._hp_alarm
+        prev_source = m.source
         event = m.update(
             now,
             activity_state.state if activity_state else None,
@@ -404,19 +407,27 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
         if event == "started":
             local = dt_util.as_local(m.since) if m.since else None
             since = f"{local.day}/{local.month} {local:%H:%M}" if local else "okänt"
-            cost = m.extra_cost_per_day_sek(now, buy_price)
-            reason = (
-                f"pannan rapporterar kompressorlarm{f' {m.code}' if m.code else ''}"
-                if m.source == "larm"
-                else f"elpatronen har värmt huset {m.aux_heating_kwh(now, ENERGY_WINDOW) or 0:.0f} kWh "
-                     f"senaste {ENERGY_WINDOW.total_seconds() / 3600:.0f} h medan kompressorn stått still"
-            )
-            message = (
-                f"Värmepumpens kompressor går inte sedan {since}: {reason}. "
-                "Huset värms med elpatronen, ungefär tre gånger dyrare."
-                + (f" Uppskattad merkostnad {cost:.0f} kr/dygn." if cost else "")
-                + " Kontrollera pannan och utedelen."
-            )
+            if m.source == SOURCE_REPEAT:
+                codes = f" ({', '.join(m.trip_codes)})" if m.trip_codes else ""
+                message = (
+                    f"Värmepumpens kompressor har löst ut {len(m.trips)} gånger sedan {since}{codes}. "
+                    "Den startar om av sig själv men går bara korta stunder åt gången. "
+                    "Kontrollera pannan och utedelen."
+                )
+            else:
+                cost = m.extra_cost_per_day_sek(now, buy_price)
+                reason = (
+                    f"pannan rapporterar kompressorlarm{f' {m.code}' if m.code else ''}"
+                    if m.source == SOURCE_ALARM
+                    else f"elpatronen har värmt huset {m.aux_heating_kwh(now, ENERGY_WINDOW) or 0:.0f} kWh "
+                         f"senaste {ENERGY_WINDOW.total_seconds() / 3600:.0f} h medan kompressorn stått still"
+                )
+                message = (
+                    f"Värmepumpens kompressor går inte sedan {since}: {reason}. "
+                    "Huset värms med elpatronen, ungefär tre gånger dyrare."
+                    + (f" Uppskattad merkostnad {cost:.0f} kr/dygn." if cost else "")
+                    + " Kontrollera pannan och utedelen."
+                )
             _LOGGER.warning("Värmepumpslarm: %s", message)
             await self._send_hp_alarm_notice("⚠️ Värmepumpen i larm", message)
         elif event == "ended":
@@ -426,7 +437,10 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
                 {"notification_id": "sem_heat_pump_alarm"}, blocking=False,
             )
             await self._send_hp_alarm_notice(
-                "✅ Värmepumpen igång igen", "Kompressorlarmet har upphört.", persistent=False,
+                "✅ Värmepumpen igång igen",
+                f"Inget nytt kompressorlarm på {REPEAT_WINDOW.total_seconds() / 3600:.0f} h."
+                if prev_source == SOURCE_REPEAT else "Kompressorlarmet har upphört.",
+                persistent=False,
             )
 
     async def _send_hp_alarm_notice(self, title: str, message: str, persistent: bool = True) -> None:

@@ -999,3 +999,15 @@ Mål: ett larm som stoppar kompressorn ska synas inom en halvtimme, inte efter t
 4. **Planen:** under larm är uppvärmningen ~3 gånger dyrare per kWh värme. Första steget ändrar inget i DP; lastprognosen följer redan den verkliga förbrukningen. Prövas separat om larm blir vanliga.
 5. **Verifiering:** test som spelar upp 3 dec (larm), 16 dec (återställning + 5445 med kompressorn igång) och en vanlig Legionella-körning (patron utan larm, ska inte ge avisering). Skarpt: aviseringen provas med ett konstgjort tillstånd i HA (Developer Tools → States) innan den lämnas på.
 
+
+## 2026-12-17 – Värmepumpslarm: återkommande utlösningar (0.9.94)
+
+**Natten 17 dec** (efter återställningen 16 dec 20:49): H01(5445) kom och gick 00:20–01:30 med kompressorn igång. 01:54 H01(5463), därefter löste kompressorn ut **11 gånger 01:55–05:40** med A01(5514): "compressor alarm" i 30–40 s, "off" ~6 min, "heating" 5–15 min, larm igen. Normal drift från 05:46. Patronens uppvärmningsräknare ökade 3 kWh hela natten (3421→3424) och kompressorns räknare steg hela tiden (36385→36390), eftersom kompressorn levererade mellan utlösningarna. **Pumpen reparerades 10–11 samma dag**; A01(5408) 10:46–10:50 och pannans avbrott i HA 10:13–10:19 är reparationen. Efter den: vanliga cykler, inga nya koder.
+
+**Varför 0.9.93 missade det:** inget larm varade 10 min (`ALARM_CONFIRM`), och energikontrollen kräver ≥ 5 kWh patron på 6 h med stillastående kompressor. Det är rätt för de två fallen den byggdes för, men en kompressor som löser ut var 15:e minut i fyra timmar är samma fel på väg, och inget skulle ha sagts.
+
+**Beslut (användaren 2026-12-17):** tredje regel `återkommande`: ≥ 3 larmstarter (övergång till "alarm" i `hpactivity`) inom 2 h, oavsett längd. Larmstart = första cykel med larm; unavailable mellan två larmcykler räknas inte som ny start. Koderna som är aktiva under utlösningarna samlas (`trip_codes`). Upphör 2 h efter senaste utlösningen. Prioritet larm > återkommande > energi: ett 10-minuterslarm under återkommande-läget tar över, och när det återställs faller källan tillbaka till återkommande om ≥ 3 starter fortfarande ligger inom 2 h. Ingen merkostnad i notisen – patronen tar inte över när kompressorn startar om själv.
+
+**Uppspelning av natten** (test `test_repeated_short_trips_raise_alarm_night_17_dec`, 30 s-cykler ur HA-historiken): larm 02:44 (tredje utlösningen), "sedan 17/12 01:55", koder H01(5463), A01(5514); upphör 07:40. Två utlösningar ger inget larm.
+
+Samtidigt: "Elpatron uppvärmning senaste dygnet" hade `device_class energy` + `state_class measurement`, som HA varnar för. Device class borttagen (rullande dygnssumma, ska inte in i energipanelen).
