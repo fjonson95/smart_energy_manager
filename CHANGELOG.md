@@ -4,6 +4,16 @@ All notable changes to Smart Energy Manager. See [README.md](README.md) for the 
 
 Backtest figures are savings against a house without a battery. From 0.9.81 they are inventory-adjusted (energy left in the battery counts): summer = `testdata/history`, winter = Jan–Apr 2026, "without hindsight" = 27 Oct–10 Nov and 10–14 Nov with real Solcast forecasts.
 
+## 0.9.95 – 2026-12-17 – Heat pump alarm to a notify entity
+
+**Changed**
+- The notify field for heat pump alarms (Options → "Elpanna / Värmepump") now also accepts a notify entity such as `notify.phone`; SEM then sends with `notify.send_message`. Old `notify.mobile_app_…` services work as before. Newer phone registrations only have the entity, so with two phones of the same model the old service name can point to the wrong phone.
+
+**Fixed**
+- The options form no longer risks failing on an emptied notify field.
+
+**Verified:** pytest 118 (with and without Home Assistant) · backtests unchanged (summer 212.95 · winter 1 357.69 kr)
+
 ## 0.9.94 – 2026-12-17 – Heat pump alarm: repeated trips
 
 **New**

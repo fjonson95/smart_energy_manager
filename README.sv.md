@@ -1,13 +1,12 @@
 # Smart Energy Manager – HACS Integration
 
-![Version](https://img.shields.io/badge/version-0.9.94-blue)
+![Version](https://img.shields.io/badge/version-0.9.95-blue)
 
 En HACS-integration för Home Assistant som optimerar egenförbrukning av solenergi med batteri, EV-laddare och elpanna/varmvattenberedare.
 
-## Nyheter i 0.9.94
+## Nyheter i 0.9.95
 
-- Värmepumpslarmet slår nu också till när kompressorn löser ut 3 gånger inom 2 timmar, även om varje utlösning är kort och den startar om av sig själv.
-- "Elpatron uppvärmning senaste dygnet" ger inte längre en varning i Home Assistant om tillståndsklassen.
+- Värmepumpslarmet kan nu skicka notis till en telefon via dess notify-entitet (t.ex. `notify.telefon`), inte bara via en gammal `notify.mobile_app_…`-tjänst. Nyare telefonregistreringar har bara entiteten.
 
 Äldre versioner: [CHANGELOG.sv.md](CHANGELOG.sv.md).
 

@@ -1011,3 +1011,5 @@ Mål: ett larm som stoppar kompressorn ska synas inom en halvtimme, inte efter t
 **Uppspelning av natten** (test `test_repeated_short_trips_raise_alarm_night_17_dec`, 30 s-cykler ur HA-historiken): larm 02:44 (tredje utlösningen), "sedan 17/12 01:55", koder H01(5463), A01(5514); upphör 07:40. Två utlösningar ger inget larm.
 
 Samtidigt: "Elpatron uppvärmning senaste dygnet" hade `device_class energy` + `state_class measurement`, som HA varnar för. Device class borttagen (rullande dygnssumma, ska inte in i energipanelen).
+
+**Notisen nådde fel telefon (samma kväll, 0.9.95).** Två Galaxy S24+ (SM-S926B) är registrerade i mobilappen: "Fredrik Mobil" (entitet `notify.sm_s926b`, ingen `notify.mobile_app_*`-tjänst) och en annan "SM-S926B" (`notify.sm_s926b_2` och tjänsten `notify.mobile_app_sm_s926b`). Testnotiser A (tjänsten) och B (`notify.send_message` mot `notify.sm_s926b`) visade att bara B når användaren. Notisfältet tömdes i HA i väntan på rättningen; 0.9.95 skickar via `notify.send_message` när fältet är en befintlig notify-entitet, annars som tjänst.

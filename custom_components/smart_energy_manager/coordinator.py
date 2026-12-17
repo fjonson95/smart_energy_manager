@@ -456,10 +456,14 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
         domain, _, name = service.partition(".")
         if not name:
             domain, name = "notify", domain
+        # Nyare mobilappsregistreringar har bara en notify-entitet och ingen
+        # notify.mobile_app_*-tjänst (två telefoner av samma modell, 17 dec).
+        if domain == "notify" and self.hass.states.get(f"notify.{name}") is not None:
+            call = ("notify", "send_message", {"entity_id": f"notify.{name}", "title": title, "message": message})
+        else:
+            call = (domain, name, {"title": title, "message": message})
         try:
-            await self.hass.services.async_call(
-                domain, name, {"title": title, "message": message}, blocking=False,
-            )
+            await self.hass.services.async_call(*call, blocking=False)
         except Exception as err:
             _LOGGER.warning("Kunde inte skicka värmepumpsnotis via %s: %s", service, err)
 

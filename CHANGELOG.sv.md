@@ -4,6 +4,16 @@ Alla nämnvärda ändringar i Smart Energy Manager. Se [README.sv.md](README.sv.
 
 Backtestsiffror är besparing mot ett hus utan batteri. Från 0.9.81 är de lagerjusterade (energin kvar i batteriet räknas med): sommar = `testdata/history`, vinter = jan–apr 2026, "utan facit" = 27 okt–10 nov och 10–14 nov med riktiga Solcast-prognoser.
 
+## 0.9.95 – 2026-12-17 – Värmepumpslarm till en notify-entitet
+
+**Ändrat**
+- Notisfältet för värmepumpslarm (Alternativ → "Elpanna / Värmepump") tar nu också en notify-entitet som `notify.telefon`; SEM skickar då med `notify.send_message`. Gamla `notify.mobile_app_…`-tjänster fungerar som förut. Nyare telefonregistreringar har bara entiteten, så med två telefoner av samma modell kan det gamla tjänstenamnet peka på fel telefon.
+
+**Rättat**
+- Alternativformuläret riskerar inte längre att fela på ett tömt notisfält.
+
+**Verifierat:** pytest 118 (med och utan Home Assistant) · backtest oförändrad (sommar 212,95 · vinter 1 357,69 kr)
+
 ## 0.9.94 – 2026-12-17 – Värmepumpslarm: återkommande utlösningar
 
 **Nytt**

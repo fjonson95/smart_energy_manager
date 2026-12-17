@@ -91,7 +91,7 @@
           "heat_pump_error_code_entity": "Boiler last error code (alarm monitoring, e.g. sensor.boiler_lastcode)",
           "compressor_heating_energy_entity": "Compressor heating energy counter (kWh, e.g. sensor.boiler_nrgconscompheating)",
           "aux_heating_energy_entity": "Aux heater heating energy counter (kWh, e.g. sensor.boiler_auxelecheatnrgconsheating)",
-          "heat_pump_alarm_notify_service": "Notify service for heat pump alarms (e.g. notify.mobile_app_phone, empty = HA notification only)"
+          "heat_pump_alarm_notify_service": "Notify entity or service for heat pump alarms (e.g. notify.phone or notify.mobile_app_phone, empty = HA notification only)"
         }
       },
       "legionella": {
@@ -244,7 +244,7 @@
           "heat_pump_error_code_entity": "Boiler last error code (alarm monitoring, e.g. sensor.boiler_lastcode)",
           "compressor_heating_energy_entity": "Compressor heating energy counter (kWh, e.g. sensor.boiler_nrgconscompheating)",
           "aux_heating_energy_entity": "Aux heater heating energy counter (kWh, e.g. sensor.boiler_auxelecheatnrgconsheating)",
-          "heat_pump_alarm_notify_service": "Notify service for heat pump alarms (e.g. notify.mobile_app_phone, empty = HA notification only)"
+          "heat_pump_alarm_notify_service": "Notify entity or service for heat pump alarms (e.g. notify.phone or notify.mobile_app_phone, empty = HA notification only)"
         }
       },
       "legionella_opts": {

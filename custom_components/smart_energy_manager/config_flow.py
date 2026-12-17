@@ -206,7 +206,9 @@ def _heat_pump_schema(d: dict) -> vol.Schema:
         vol.Optional(CONF_HEAT_PUMP_ERROR_CODE_ENTITY, default=_d(d, CONF_HEAT_PUMP_ERROR_CODE_ENTITY, "")): _opt_entity_selector(),
         vol.Optional(CONF_COMPRESSOR_HEATING_ENERGY_ENTITY, default=_d(d, CONF_COMPRESSOR_HEATING_ENERGY_ENTITY, "")): _opt_entity_selector(),
         vol.Optional(CONF_AUX_HEATING_ENERGY_ENTITY, default=_d(d, CONF_AUX_HEATING_ENERGY_ENTITY, "")): _opt_entity_selector(),
-        vol.Optional(CONF_HEAT_PUMP_ALARM_NOTIFY, default=_d(d, CONF_HEAT_PUMP_ALARM_NOTIFY, "")): str,
+        # _normalise sparar ett tömt fält som None; ett None-standardvärde skulle
+        # inte klara str-valideringen nästa gång formuläret öppnas.
+        vol.Optional(CONF_HEAT_PUMP_ALARM_NOTIFY, default=_d(d, CONF_HEAT_PUMP_ALARM_NOTIFY) or ""): str,
     })
 
 
