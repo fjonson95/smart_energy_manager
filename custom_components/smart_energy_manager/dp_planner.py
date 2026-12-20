@@ -87,6 +87,7 @@ class DPPlanner:
         cycle_cost_sek_kwh: float = 0.10,
         reserve_margin_kwh: float = 0.0,
         terminal_mode: str = "mean24",
+        protect_unpublished: float = 1.0,
     ):
         """Standardvärden beslutade i B3 (docs/decisions.md): reserv 0 kWh över
         min-SOC (Sonnen stannar själv vid 8 %), cykelkostnad 0,10 kr/kWh.
@@ -100,6 +101,9 @@ class DPPlanner:
         self.cycle_cost_sek_kwh = cycle_cost_sek_kwh
         self.reserve_margin_kwh = reserve_margin_kwh
         self.terminal_mode = terminal_mode
+        # 0 stänger av skyddet före prispubliceringen (P05) – för backtestens
+        # jämförelse; float eftersom backtestens --dp läser tal.
+        self.protect_unpublished = bool(protect_unpublished)
 
     def build_plan(self, *, ev_demand: Optional[dict] = None, **kwargs) -> DayPlan:
         """Batteriplanen plus bilens nätladdning (fas B5.2).
@@ -301,11 +305,15 @@ class DPPlanner:
         ref_buy = float(np.mean(tail)) if tail else float(np.mean(buy))
         terminal = (energies - e_min) * ref_buy * eta_leg
         tomorrow_start = (now_a + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
-        if not any(s.start >= tomorrow_start for s in slots):
+        protected_now_kwh = 0.0
+        protect_price = 0.0
+        if self.protect_unpublished and not any(s.start >= tomorrow_start for s in slots):
             tomorrow_need = max(0.0, level_on(tomorrow_start + timedelta(hours=12)) - solar_forecast_tomorrow_kwh)
             floor_e = min(e_max, e_min + tomorrow_need)
             protected = np.minimum(energies, floor_e) - e_min
-            terminal += np.maximum(0.0, protected) * (float(np.max(buy)) - ref_buy) * eta_leg
+            protect_price = float(np.max(buy))
+            terminal += np.maximum(0.0, protected) * (protect_price - ref_buy) * eta_leg
+            protected_now_kwh = max(0.0, min(e_now, floor_e) - e_min)
         cost_to_go = -terminal
 
         state_idx = np.arange(n_states)[:, None]
@@ -340,6 +348,7 @@ class DPPlanner:
         v_stored = float((values_t0[i_lo] - values_t0[i_hi]) / max(_STEP_KWH, (i_hi - i_lo) * _STEP_KWH))
 
         planned: list[PlannedSlot] = []
+        slot_buy: list[float] = []
         i = i_now
         exported_kwh = 0.0
         revenue = 0.0
@@ -389,6 +398,7 @@ class DPPlanner:
                 hold_battery=(k == 0 and deficit > 0.01) or k > 0,
                 grid_charge_w=float(grid_part_w),
             ))
+            slot_buy.append(float(buy[t]))
             i = min(max(i + k, 0), n_states - 1)
 
         notes = (f"DP: SOC {battery_soc_pct:.0f}% → {energies[i] / cap * 100:.0f}% | "
@@ -411,4 +421,62 @@ class DPPlanner:
             marginal_value_charge_sek_kwh=v_stored * eta_leg,
             slots=planned,
             notes=notes,
+            summary=plan_summary(planned, slot_buy, now_a, v_stored, protected_now_kwh, protect_price,
+                                 at_min=e_now <= reserve_kwh + _STEP_KWH),
+            protected_kwh=protected_now_kwh,
+            protect_price_sek=protect_price,
         )
+
+
+_DISCHARGE = ("cover_load", "export")
+
+
+def _windows(planned, slot_buy, actions):
+    """Sammanhängande kvartar med någon av åtgärderna: [(första, sista, köppriser, kWh)]."""
+    out = []
+    for s, b in zip(planned, slot_buy):
+        if s.action not in actions:
+            continue
+        kwh = abs(s.target_power_w) / 1000.0 * (s.end - s.start).total_seconds() / 3600.0
+        if out and out[-1][1].end == s.start:
+            first, _, prices, total = out[-1]
+            out[-1] = (first, s, prices + [b], total + kwh)
+        else:
+            out.append((s, s, [b], kwh))
+    return out
+
+
+def plan_summary(planned, slot_buy, now, v_stored, protected_kwh, protect_price, at_min=False) -> str:
+    """En–två meningar om vad planen gör härnäst och varför batteriet hålls."""
+    if not planned:
+        return "Ingen plan"
+
+    def when(dt):
+        prefix = "" if dt.astimezone().date() == now.astimezone().date() else "i morgon "
+        return f"{prefix}{dt.astimezone():%H:%M}"
+
+    def span(w):
+        first, last, prices, kwh = w
+        lo, hi = min(prices), max(prices)
+        price = f"{lo:.2f} kr" if hi - lo < 0.01 else f"{lo:.2f}–{hi:.2f} kr"
+        return f"{when(first.start)}–{last.end.astimezone():%H:%M} ({kwh:.1f} kWh, köp {price})"
+
+    parts = []
+    dis = _windows(planned, slot_buy, _DISCHARGE)
+    chg = _windows(planned, slot_buy, ("grid_charge",))
+    if dis:
+        more = f" och {len(dis) - 1} fönster till" if len(dis) > 1 else ""
+        parts.append(f"Laddar ur {span(dis[0])}{more}")
+    if chg:
+        parts.append(f"Nätladdar {span(chg[0])}")
+    if protected_kwh > 0.05 and protect_price > 0:
+        parts.append(f"Morgondagens priser saknas – {protected_kwh:.0f} kWh sparas till "
+                     f"dagens högsta köppris {protect_price:.2f} kr tills de publiceras (~13)")
+    elif not dis:
+        if at_min:
+            parts.append("Batteriet är på reserven – huset köper från nätet")
+        else:
+            peak = max(range(len(slot_buy)), key=slot_buy.__getitem__)
+            parts.append(f"Håller batteriet: lagrad energi är värd {v_stored:.2f} kr/kWh, "
+                         f"köppriset är högst {slot_buy[peak]:.2f} kr ({when(planned[peak].start)})")
+    return ". ".join(parts) + "."

@@ -1,12 +1,13 @@
 # Smart Energy Manager – HACS Integration
 
-![Version](https://img.shields.io/badge/version-0.9.95-blue)
+![Version](https://img.shields.io/badge/version-0.9.97-blue)
 
 En HACS-integration för Home Assistant som optimerar egenförbrukning av solenergi med batteri, EV-laddare och elpanna/varmvattenberedare.
 
-## Nyheter i 0.9.95
+## Nyheter i 0.9.97
 
-- Värmepumpslarmet kan nu skicka notis till en telefon via dess notify-entitet (t.ex. `notify.telefon`), inte bara via en gammal `notify.mobile_app_…`-tjänst. Nyare telefonregistreringar har bara entiteten.
+- Energiplanskortet förklarar på en rad vad planen gör härnäst och varför, även när den håller batteriet för att morgondagens priser inte är publicerade än.
+- "Kvällsmål" i kortet heter nu "Vid midnatt", planens laddnivå vid midnatt.
 
 Äldre versioner: [CHANGELOG.sv.md](CHANGELOG.sv.md).
 

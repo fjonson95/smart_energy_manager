@@ -712,6 +712,8 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
                 "solar_tomorrow_p10_kwh": _attr(tomorrow_entity, "estimate10"),
                 "solar_tomorrow_p90_kwh": _attr(tomorrow_entity, "estimate90"),
                 "notes": plan.notes,
+                "summary": plan.summary,
+                "protected_kwh": round(plan.protected_kwh, 2),
                 "daily_load_kwh_by_date": {str(d): round(v, 2) for d, v in self._day_plan_levels.items()},
                 "slot_columns": ["start", "action", "power_w", "soc_pct", "buy", "sell", "hold_battery", "reason"],
                 "slots": rows,

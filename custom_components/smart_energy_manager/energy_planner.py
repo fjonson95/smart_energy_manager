@@ -53,6 +53,13 @@ class DayPlan:
 
     slots: list[PlannedSlot] = field(default_factory=list)
     notes: str = ""
+    # Klartext för kortet och "Plan: anledning": vad planen gör och varför den
+    # håller batteriet (20 dec 2026: kortet visade ett helt dygn "idle" utan skäl).
+    summary: str = ""
+    # Skyddet före prispubliceringen (P05): lagrad energi som värderas till
+    # dagens högsta köppris i stället för snittet. 0 när morgondagens priser finns.
+    protected_kwh: float = 0.0
+    protect_price_sek: float = 0.0
 
     def slot_at(self, dt: datetime) -> Optional[PlannedSlot]:
         dt_aware = dt if dt.tzinfo else dt.astimezone()

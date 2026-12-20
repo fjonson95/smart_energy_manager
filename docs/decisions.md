@@ -1013,3 +1013,22 @@ Mål: ett larm som stoppar kompressorn ska synas inom en halvtimme, inte efter t
 Samtidigt: "Elpatron uppvärmning senaste dygnet" hade `device_class energy` + `state_class measurement`, som HA varnar för. Device class borttagen (rullande dygnssumma, ska inte in i energipanelen).
 
 **Notisen nådde fel telefon (samma kväll, 0.9.95).** Två Galaxy S24+ (SM-S926B) är registrerade i mobilappen: "Fredrik Mobil" (entitet `notify.sm_s926b`, ingen `notify.mobile_app_*`-tjänst) och en annan "SM-S926B" (`notify.sm_s926b_2` och tjänsten `notify.mobile_app_sm_s926b`). Testnotiser A (tjänsten) och B (`notify.send_message` mot `notify.sm_s926b`) visade att bara B når användaren. Notisfältet tömdes i HA i väntan på rättningen; 0.9.95 skickar via `notify.send_message` när fältet är en befintlig notify-entitet, annars som tjänst.
+
+## 2026-12-20 – Skyddet före prispubliceringen (P05) behålls; planen förklaras i kortet (0.9.97)
+
+**Bakgrund:** 19 dec 11:04 – 20 dec stod batteriet på 98–99 % utan urladdning. 19 dec kväll (köp 2,5–2,8 kr) och natten (2,4–2,7 kr) sparade planen batteriet till 20 dec (köp 2,9–3,36 kr) – rätt, eftersom ingen billig natt fanns att ladda om på (2,6 kr / 0,848 ≈ 3,1 kr per kWh i batteriet). 20 dec 09:30 visade kortet hela dygnet "idle": måndagens priser saknades, och DP värderar då lagrad energi upp till morgondagens väntade underskott (42 kWh → hela batteriet) till dagens högsta köppris 3,33 kr. En urladdning ger högst 3,33 × √η, så före ~13 kan planen aldrig ladda ur. Inget i kortet sa det.
+
+**Utredning:** backtest med `--no-foresight` (morgondagens priser dolda till 13, som live), lagerjusterat:
+
+| Variant | Sommar | Vinter jan–apr |
+|---|---|---|
+| Skydd, snitt 24 h (som nu) | 217,61 | 1 353,19 |
+| Utan skydd, snitt 24 h (`--dp protect_unpublished=0`) | 217,61 | 1 342,14 |
+| Repeat utan skydd (`--dp terminal_mode=repeat --dp protect_unpublished=0`) | 216,34 | 1 356,54 |
+| Repeat + skydd (`--dp terminal_mode=repeat`) | 216,34 | 1 366,32 |
+
+- Skyddet är värt +11 kr på vintern mot snittvärdering; sommaren påverkas inte (solen fyller morgondagens behov).
+- "Dagens priser i morgon" (repeat) i stället för skyddet: +3 kr vinter, −1 kr sommar – inom bruset.
+- Repeat + skydd: +13 kr vinter, −1 kr sommar, ~+12 kr/år. Det håller fortfarande batteriet före 13, så det ändrar inte det som syntes i kortet.
+
+**Beslut:** skyddet behålls oförändrat; ingen ändring av slutvärdet för ~12 kr/år. `protect_unpublished` finns kvar som backtestparameter. I stället förklarar planen sig: `plan_summary()` → `DayPlan.summary` (kortet, "Plan: anledning", planloggen) och `protected_kwh`/`protect_price_sek`. Kortets "Kvällsmål" (V-planerarens reserv 8 %) ersatt med "Vid midnatt".

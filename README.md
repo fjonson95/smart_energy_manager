@@ -1,14 +1,15 @@
 # Smart Energy Manager – HACS Integration
 
-![Version](https://img.shields.io/badge/version-0.9.95-blue)
+![Version](https://img.shields.io/badge/version-0.9.97-blue)
 
 A HACS integration for Home Assistant that optimizes self-consumption of solar energy with battery, EV charger, and electric boiler/water heater.
 
 Läs detta på svenska: [README.sv.md](https://github.com/fjonson95/smart_energy_manager/blob/main/README.sv.md)
 
-## What's New in 0.9.95
+## What's New in 0.9.97
 
-- The heat pump alarm can now notify a phone through its notify entity (e.g. `notify.phone`), not only through an old `notify.mobile_app_…` service. Newer phone registrations only have the entity.
+- The energy plan card explains in one line what the plan does next and why, including when it holds the battery because tomorrow's prices are not yet published.
+- "Kvällsmål" on the card is now "Vid midnatt", the plan's charge level at midnight.
 
 Older releases: [CHANGELOG.md](CHANGELOG.md).
 

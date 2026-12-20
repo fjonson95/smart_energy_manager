@@ -17,9 +17,9 @@ TZ = timezone(timedelta(hours=1))
 T0 = datetime(2026, 12, 1, 0, 40, 54, tzinfo=TZ)
 
 
-def _state(now, l2_a, battery_w, l1_a=3.0, l3_a=3.0):
+def _state(now, l2_a, battery_w, l1_a=3.0, l3_a=3.0, soc=30.0):
     return EnergyState(
-        battery_soc_pct=30.0, battery_capacity_kwh=30.69, battery_max_power_kw=8.0,
+        battery_soc_pct=soc, battery_capacity_kwh=30.69, battery_max_power_kw=8.0,
         battery_power_w=battery_w,
         grid_power_l1=l1_a * 230.0, grid_power_l2=l2_a * 230.0, grid_power_l3=l3_a * 230.0,
         grid_current_l1=l1_a, grid_current_l2=l2_a, grid_current_l3=l3_a, now=now,
@@ -71,6 +71,15 @@ def test_dropout_is_warned_once(caplog):
         # Sonnen står kvar på 0 W nästa cykel: samma tapp, ingen ny varning.
         _cycle(ctrl, T0 + timedelta(seconds=60), 10.7, 0.0, out.battery_charge_power_w + 1500.0)
     assert len(_dropout_warnings(caplog)) == 1
+
+
+def test_stop_near_full_is_not_warned(caplog):
+    # 19 dec 2026: Sonnen slutade ta emot laddning vid 95–96 % (max 99) – inget tapp.
+    ctrl = _charging_at_3kw()
+    with caplog.at_level(logging.WARNING):
+        ctrl._apply_phase_limits(_state(T0 + timedelta(seconds=30), 10.7, 0.0, soc=95.0),
+                                 ControlDecision(battery_charge_power_w=3000.0))
+    assert _dropout_warnings(caplog) == []
 
 
 def test_lagging_readback_at_start_is_not_warned(caplog):

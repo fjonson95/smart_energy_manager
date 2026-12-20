@@ -901,8 +901,11 @@ class EnergyController:
         actual_charge_w = max(0.0, state.battery_power_w)
         # Varnas bara på övergången laddar → 0 W: återläsningen släpar 30–180 s, så
         # "0 W trots kommando" ensamt är normalt de första cyklerna efter start.
+        # Nära max-SOC slutar Sonnen själv ta emot laddning (19 dec 2026: ~30 varningar
+        # på 2 h vid 95–96 % mot max 99) – det är inget tapp.
         if (self._last_battery_command_w > 1000.0 and self._prev_battery_command_w > 1000.0
                 and self._prev_actual_charge_w > 1000.0 and actual_charge_w < 50.0
+                and state.battery_soc_pct < self.battery_max_soc - 5.0
                 and update_memory):
             _LOGGER.warning(
                 "Sonnen tappade laddningen: %.0f W → %.0f W trots kommando %.0f W",

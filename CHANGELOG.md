@@ -4,6 +4,23 @@ All notable changes to Smart Energy Manager. See [README.md](README.md) for the 
 
 Backtest figures are savings against a house without a battery. From 0.9.81 they are inventory-adjusted (energy left in the battery counts): summer = `testdata/history`, winter = Jan–Apr 2026, "without hindsight" = 27 Oct–10 Nov and 10–14 Nov with real Solcast forecasts.
 
+## 0.9.97 – 2026-12-20 – The plan card explains the plan
+
+**New**
+- The energy plan card shows a line saying what the plan does next and why, e.g. "Morgondagens priser saknas – 28 kWh sparas till dagens högsta köppris 3.33 kr tills de publiceras (~13)" or "Laddar ur 16:00–20:00 (20.9 kWh, köp 3.05–3.33 kr)". The same text is the `summary` attribute of "Plan: anledning" and is saved in the plan log.
+
+**Changed**
+- The card's "Kvällsmål" box is now "Vid midnatt" (the plan's charge level at midnight), and the night-charge box shows the level after charging. Both used to show the 8 % reserve, which the planner no longer aims for.
+
+**Verified:** pytest 123 (with and without Home Assistant) · backtests unchanged (summer 212.95 · winter 1 357.69 kr)
+
+## 0.9.96 – 2026-12-19 – No Sonnen dropout warnings near full
+
+**Changed**
+- The "Sonnen tappade laddningen" warning is no longer logged when the battery is within 5 points of max SOC. Up there Sonnen stops accepting charge by itself; on the morning of 19 Dec that gave about 30 warnings in two hours at 95–96 %.
+
+**Verified:** pytest 119 (with and without Home Assistant) · backtests unchanged (summer 212.95 · winter 1 357.69 kr)
+
 ## 0.9.95 – 2026-12-17 – Heat pump alarm to a notify entity
 
 **Changed**

@@ -117,16 +117,19 @@ canvas { display: block; width: 100%; }
       background: var(--secondary-background-color); }
 .pht { font-size: 11px; font-weight: 500; margin-bottom: 2px; }
 .phd { font-size: 11px; color: var(--secondary-text-color); line-height: 1.35; }
+.sum { font-size: 12px; line-height: 1.4; color: var(--primary-text-color); margin: 0 0 10px;
+       padding: 7px 9px; border-radius: 6px; background: var(--secondary-background-color); }
 .sav { margin-top: 12px; }
 .savh { font-size: 11px; color: var(--secondary-text-color); margin-bottom: 4px; }
 </style>
 <ha-card>
   <h3>Energiplan<span class="plan-badge" id="plan-badge" style="display:none">PLAN-MODE</span></h3>
   <div class="plan-time" id="plan-time" style="display:none"></div>
+  <div class="sum" id="sum" style="display:none"></div>
   <div class="stats">
     <div class="st"><div class="stl">Batteri nu</div><div class="stv" id="v-soc">–</div></div>
     <div class="st"><div class="stl">Exporterbart</div><div class="stv" id="v-exp">–</div></div>
-    <div class="st"><div class="stl">Kvällsmål</div><div class="stv" id="v-tgt">–</div></div>
+    <div class="st"><div class="stl" id="l-tgt">Kvällsmål</div><div class="stv" id="v-tgt">–</div></div>
     <div class="st"><div class="stl">Sol imorgon</div><div class="stv" id="v-sol">–</div></div>
   </div>
   <canvas id="c" height="270"></canvas>
@@ -445,12 +448,24 @@ canvas { display: block; width: 100%; }
       ? planSlots.filter(s => s.action === "export").reduce(
           (sum, s) => sum + Math.abs(s.target_power_w) / 1000 * (s.endMs - s.startMs) / 3600000, 0)
       : exportableKwh;
+    // DP-planen har inget kvällsmål; evening_target_soc_pct är bara reserven (8 %)
+    // och visade "→ 8 %" när planen höll batteriet fullt (20 dec 2026).
+    const _midnight = new Date(nowMs); _midnight.setHours(24, 0, 0, 0);
+    const _atMidnight = hasPlan
+      ? (planSlots.find(s => s.startMs >= _midnight.getTime()) ?? planSlots[planSlots.length - 1])
+      : null;
     const eveningTgt = hasPlan
-      ? (planAttr.evening_target_soc_pct ?? 0)
+      ? (_atMidnight?.battery_soc_est_pct ?? 0)
       : (minKwh / capKwh * 100 + 10);
+    this._el("l-tgt").textContent  = hasPlan ? "Vid midnatt" : "Kvällsmål";
     this._el("v-soc").textContent  = `${battPct.toFixed(0)}% · ${battKwh.toFixed(1)} kWh`;
     this._el("v-exp").textContent  = `${plannedExportKwh.toFixed(1)} kWh`;
     this._el("v-tgt").textContent  = `${eveningTgt.toFixed(0)}% SOC`;
+    const sumEl = this._el("sum");
+    if (sumEl) {
+      sumEl.textContent = hasPlan ? (planAttr.summary ?? "") : "";
+      sumEl.style.display = sumEl.textContent ? "block" : "none";
+    }
     this._el("v-sol").textContent  = `${solTomKwh.toFixed(1)} kWh`;
 
     // Plan mode badge
@@ -495,7 +510,9 @@ canvas { display: block; width: 100%; }
         const gcPow = gcSlots[0].target_power_w.toFixed(0);
         this._el("ph2t").textContent = "Nätladdning (plan)";
         this._el("ph2t").style.color = "#1baf7a";
-        this._el("ph2d").textContent = `${gcRange} · ${gcPow} W · batteri → ${(planAttr.evening_target_soc_pct??0).toFixed(0)}%`;
+        const _gcLast = gcSlots[gcSlots.length - 1];
+        const _afterGc = planSlots.find(s => s.startMs >= _gcLast.endMs) ?? _gcLast;
+        this._el("ph2d").textContent = `${gcRange} · ${gcPow} W · batteri → ${(_afterGc.battery_soc_est_pct ?? 0).toFixed(0)}%`;
       } else {
         this._el("ph2t").textContent = "Nattvila";
         this._el("ph2t").style.color = "var(--secondary-text-color)";

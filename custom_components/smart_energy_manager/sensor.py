@@ -1211,6 +1211,9 @@ class DayPlanReasonSensor(_DayPlanBase):
             "marginal_value_charge_sek_kwh": round(plan.marginal_value_charge_sek_kwh, 2),
             "marginal_slot_start": plan.marginal_slot_start.isoformat() if plan.marginal_slot_start else None,
             "notes": plan.notes,
+            "summary": plan.summary,
+            "protected_kwh": round(plan.protected_kwh, 1),
+            "protect_price_sek_kwh": round(plan.protect_price_sek, 2),
             # P6-2: begränsad till 24h – hela 28h-horisonten sprängde recorderns
             # 16 kB-gräns för attribut och slutade sparas alls.
             "slots": [
