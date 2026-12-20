@@ -24,6 +24,7 @@ from .const import (
     CONF_AUXHEATER_STATUS_ENTITY, CONF_AUXHEATER_LEVEL_ENTITY, CONF_AUXHEATER_RATED_KW, DEFAULT_AUXHEATER_RATED_KW,
     CONF_HEAT_PUMP_ACTIVITY_ENTITY, CONF_HEAT_PUMP_ERROR_CODE_ENTITY,
     CONF_COMPRESSOR_HEATING_ENERGY_ENTITY, CONF_AUX_HEATING_ENERGY_ENTITY, CONF_HEAT_PUMP_ALARM_NOTIFY,
+    CONF_FLOOR_ZONE_ROOMS, CONF_FLOOR_ZONE_FLOOR, CONF_FLOOR_ROOM_AREAS,
     CONF_EXTRA_HOT_WATER_MIN_RUNTIME_MINUTES,
     DEFAULT_EXTRA_HOT_WATER_MAX_TEMP, DEFAULT_EXTRA_HOT_WATER_MIN_TEMP, DEFAULT_LEGIONELLA_TARGET_TEMP,
     DEFAULT_EXTRA_HOT_WATER_MIN_RUNTIME_MINUTES,
@@ -76,6 +77,9 @@ from .dp_planner import DPPlanner, calibrated_daily_levels, plan_if_fresh
 from .legionella import LegionellaManager
 from .savings_tracker import DailySavingsTracker
 from .solar_snow import SnowState, solar_factors, update_snow_state
+from .floor_zones import (
+    DEFAULT_ZONE_FLOOR_C, ZONES, FloorZoneManager, HeatShareTracker, SetbackValueTracker, parse_areas,
+)
 from .heat_pump_alarm import (
     ENERGY_WINDOW, REPEAT_WINDOW, SOURCE_ALARM, SOURCE_REPEAT, HeatPumpAlarmMonitor,
 )
@@ -238,6 +242,19 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
         self._hp_alarm_store = Store(hass, 1, f"{DOMAIN}_heat_pump_alarm")
         self._hp_alarm_samples_saved: int = 0
 
+        # Golvvärmezoner (H1) och H0-sensorn: rummens vanliga börvärden måste
+        # överleva omstart, annars blir ett sänkt värde det nya normalvärdet.
+        c = self._config
+        self.floor_zones = FloorZoneManager(
+            {z: list(c.get(CONF_FLOOR_ZONE_ROOMS[z]) or []) for z in ZONES},
+            {z: float(c.get(CONF_FLOOR_ZONE_FLOOR[z]) or DEFAULT_ZONE_FLOOR_C[z]) for z in ZONES},
+        )
+        self.floor_room_areas = parse_areas(c.get(CONF_FLOOR_ROOM_AREAS))
+        self.heat_share = HeatShareTracker()
+        self.setback_value = SetbackValueTracker()
+        self._floor_store = Store(hass, 1, f"{DOMAIN}_floor_zones")
+        self._floor_saved_at: Optional[datetime] = None
+
         # Produktionskvot (P3-2): rullande 3-dygns kvot faktisk/prognos
         # solproduktion – upptäcker snötäckta/nedsmutsade paneler som
         # Solcast-prognosen inte känner till. Sparas i HA Store.
@@ -353,6 +370,7 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
         await self._load_heating_backup_store()
         await self._load_snow_store()
         await self._load_hp_alarm_store()
+        await self._load_floor_store()
         await super().async_config_entry_first_refresh()
 
     async def _remove_retired_stores(self) -> None:
@@ -379,6 +397,83 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
         if isinstance(data, dict):
             self._hp_alarm = HeatPumpAlarmMonitor.from_dict(data)
             self._hp_alarm_samples_saved = len(self._hp_alarm.samples)
+
+    async def _load_floor_store(self) -> None:
+        data = await self._floor_store.async_load()
+        if isinstance(data, dict):
+            self.floor_zones.load(data.get("zones") or {})
+            self.heat_share.load(data.get("heat_share") or {})
+            self.setback_value.load(data.get("setback_value") or {})
+
+    def _save_floor_store(self, now: datetime, force: bool = False) -> None:
+        if not force and self._floor_saved_at and now - self._floor_saved_at < timedelta(minutes=5):
+            return
+        self._floor_saved_at = now
+        self.hass.async_create_task(self._floor_store.async_save({
+            "zones": self.floor_zones.to_dict(),
+            "heat_share": self.heat_share.to_dict(),
+            "setback_value": self.setback_value.to_dict(),
+        }))
+
+    def _room_readings(self) -> tuple[dict, dict]:
+        """(börvärde, värmer) per konfigurerat rum; None när termostaten är otillgänglig."""
+        setpoints: dict = {}
+        heating: dict = {}
+        for ents in self.floor_zones.rooms_by_zone.values():
+            for ent in ents:
+                st = self.hass.states.get(ent)
+                temp = st.attributes.get("temperature") if st and st.state not in ("unavailable", "unknown") else None
+                try:
+                    setpoints[ent] = float(temp) if temp is not None else None
+                except (TypeError, ValueError):
+                    setpoints[ent] = None
+                heating[ent] = (st.attributes.get("hvac_action") == "heating") if setpoints[ent] is not None else None
+        return setpoints, heating
+
+    async def _write_room_setpoints(self, writes: list[tuple[str, float]], blocking: bool = False) -> None:
+        for ent, temp in writes:
+            _LOGGER.info("Golvvärmezon: %s → %.1f °C", ent, temp)
+            try:
+                await self.hass.services.async_call(
+                    "climate", "set_temperature", {"entity_id": ent, "temperature": temp}, blocking=blocking,
+                )
+            except Exception as err:
+                _LOGGER.warning("Kunde inte sätta börvärde på %s: %s", ent, err)
+
+    async def _update_floor_zones(self, now: datetime, state: EnergyState) -> None:
+        setpoints, heating = self._room_readings()
+        self.heat_share.update(now, heating)
+        import_w = max(0.0, state.grid_power_l1 + state.grid_power_l2 + state.grid_power_l3)
+        self.setback_value.add_sample(now, state.buy_price_sek_kwh, import_w, state.heat_pump_power_w,
+                                      state.battery_soc_pct)
+        evaluated = self.setback_value.evaluate(now, self._controller.battery_min_soc)
+        writes = self.floor_zones.update(now, setpoints, active=self.operating_mode != MODE_MANUAL)
+        await self._write_room_setpoints(writes)
+        self._save_floor_store(now, force=bool(writes or evaluated))
+
+    async def async_set_floor_zones(self, enabled: Optional[bool] = None, zone: Optional[str] = None,
+                                    setback: Optional[float] = None) -> None:
+        """Från switchen och sänkningsnumren – skriver direkt i stället för att vänta en cykel."""
+        if enabled is not None:
+            self.floor_zones.enabled = enabled
+        if zone is not None and setback is not None:
+            self.floor_zones.setbacks[zone] = setback
+        now = dt_util.now()
+        setpoints, _ = self._room_readings()
+        await self._write_room_setpoints(
+            self.floor_zones.update(now, setpoints, active=self.operating_mode != MODE_MANUAL))
+        self._save_floor_store(now, force=True)
+
+    async def async_restore_floor_zones(self) -> None:
+        """Vid urladdning av integrationen: rummen tillbaka till sina vanliga börvärden."""
+        now = dt_util.now()
+        setpoints, _ = self._room_readings()
+        await self._write_room_setpoints(self.floor_zones.restore_all(now, setpoints), blocking=True)
+        await self._floor_store.async_save({
+            "zones": self.floor_zones.to_dict(),
+            "heat_share": self.heat_share.to_dict(),
+            "setback_value": self.setback_value.to_dict(),
+        })
 
     async def _check_heat_pump_alarm(self, now: datetime, buy_price: float) -> None:
         c = self._config
@@ -1968,6 +2063,7 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
 
         await self._check_battery_operating_mode()
         await self._check_heat_pump_alarm(now, state.buy_price_sek_kwh)
+        await self._update_floor_zones(now, state)
         # Manual: EnergyController.compute() returnerar en tom ControlDecision
         # (alla fält på sitt default-värde: 0 W, enable=False) för att signalera
         # "inga beslut fattas" - men _execute_decision() skriver blint det den

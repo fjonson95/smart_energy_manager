@@ -1,13 +1,13 @@
 # Smart Energy Manager – HACS Integration
 
-![Version](https://img.shields.io/badge/version-0.9.97-blue)
+![Version](https://img.shields.io/badge/version-0.9.98-blue)
 
 En HACS-integration för Home Assistant som optimerar egenförbrukning av solenergi med batteri, EV-laddare och elpanna/varmvattenberedare.
 
-## Nyheter i 0.9.97
+## Nyheter i 0.9.98
 
-- Energiplanskortet förklarar på en rad vad planen gör härnäst och varför, även när den håller batteriet för att morgondagens priser inte är publicerade än.
-- "Kvällsmål" i kortet heter nu "Vid midnatt", planens laddnivå vid midnatt.
+- Golvvärmezoner: sänk rummen per zon (0–4 grader, aldrig under zonens golv) med en brytare och ett nummer per zon; av ger rummen tillbaka sina vanliga börvärden.
+- Nya sensorer: värmeandel per zon och "Golvvärme – möjlig besparing", vad en sänkning hade sparat i går när batteriet var slut.
 
 Äldre versioner: [CHANGELOG.sv.md](CHANGELOG.sv.md).
 

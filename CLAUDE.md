@@ -33,6 +33,7 @@ custom_components/smart_energy_manager/
   savings_tracker.py    # Daglig besparing mot hus utan batteri
   solar_snow.py         # Ren logik – snötäckta paneler: solfaktor per dygn till planen
   heat_pump_alarm.py    # Ren logik – värmepumpens kompressorlarm och patron-energikontroll
+  floor_zones.py        # Ren logik – golvvärmezoner (rumsbörvärden), värmeandel, sänkningsvärdet (H0)
   binary_sensor.py      # "Värmepump i larm"
   sensor.py             # Alla HA-sensorer inkl. batterikostnadsackumulatorer
   legionella.py         # Legionella-schemaläggning för varmvatten
@@ -105,6 +106,9 @@ docs/decisions.md       # Daterade beslut och flyttade incidentberättelser (P01
 
 ### Larmbevakning av värmepumpen
 `heat_pump_alarm.HeatPumpAlarmMonitor` (ren logik) larmar när pannans kompressoraktivitet visar "alarm" i ≥ 10 min (källa `larm`), när kompressorn gått i larm ≥ 3 gånger inom 2 h oavsett längd (`återkommande`, koderna under utlösningarna samlas i `trip_codes`), eller när patronens uppvärmningsräknare ökat ≥ 5 kWh på 6 h medan kompressorns stått still och kompressorn inte går (`energi`). Upphör när aktiviteten inte längre är larm (unavailable räknas inte; faller tillbaka till `återkommande` om den regeln fortfarande gäller), 2 h efter senaste utlösningen, respektive när kompressorn går eller dess räknare ökar. `coordinator._check_heat_pump_alarm()` skickar HA-notis + valfri notify-entitet (via `notify.send_message`) eller gammal notify-tjänst vid start/slut – live är det `notify.sm_s926b` ("Fredrik Mobil"); `notify.mobile_app_sm_s926b` är en annan telefon av samma modell; prover och larmläge sparas i `.storage/smart_energy_manager_heat_pump_alarm`. En aktiv felkod medan kompressorn går är bara attribut. Bakgrund: kompressorlarmet 3–16 dec 2026 och utlösningarna natten 17 dec, `docs/decisions.md` 2026-12-16 och 2026-12-17.
+
+### Golvvärmezoner (H1) och möjlig besparing
+`floor_zones.FloorZoneManager` sänker rumstermostaternas börvärden (Uponor `climate.set_temperature`, inte pannans `seltemp`) per zon: `max(golv, normal − sänkning)`, aldrig över rummets vanliga värde. Zonerna (Sällan använda, Sovrum, Vistelse, Kontor, Våtrum) och golven ställs i alternativsteget "Golvvärmezoner"; brytaren "Golvvärmezoner" och numren "Sänkning <zon>" (0–4 K, sparas i Store, inte options, så att en ändring inte laddar om). Rummens vanliga värden sparas i `.storage/smart_energy_manager_floor_zones`; en handändring blir nytt normalvärde efter `WRITE_GRACE` (3 min, termostaternas fördröjning). Av, `manual` och urladdning av integrationen återställer rummen. "Värmeandel <zon>" = tidsandel med `hvac_action = heating` senaste 24 h, ytviktad ("Rumsytor"); PWM-attributet är ett steg, inte en andel. "Golvvärme – möjlig besparing" räknar kl 06 gårdagens bästa sänkning med H0-modellen (`best_setback`, bara timmar med import ≥ 0,5 kWh och SOC ≤ min-SOC + 2); H2 (prisstyrd sänkning) väntar tills säsongssumman passerar ~200 kr. Se `docs/golvvarme_styrning.md` 7.1.
 
 ### EV-vakthund
 Om bil är vald, laddning är beordrad men `charger_power < 50 W` i >5 minuter → `_active_cars[charger_name]` återställs till `NO_CAR_SELECTED`. Hanteras i `coordinator._build_charger_states()` via `_charge_command_times`.

@@ -106,6 +106,23 @@
           "legionella_target_temp": "Bekräftelsetemp för legionella (°C)"
         }
       },
+      "floor_zones": {
+        "title": "Golvvärmezoner",
+        "description": "Rumstermostater per zon och lägsta börvärde (golv) per zon. Sänkningen per zon ställs med entiteterna \"Sänkning …\" och gäller när brytaren \"Golvvärmezoner\" är på. Rumsytor anges som \"allrum=33.6, tv_rum=13.9\" och används för att vikta värmeandelen; tomt = lika vikt.",
+        "data": {
+          "floor_zone_rare_rooms": "Sällan använda – rum",
+          "floor_zone_rare_floor": "Sällan använda – lägsta börvärde (°C)",
+          "floor_zone_living_rooms": "Vistelse – rum",
+          "floor_zone_living_floor": "Vistelse – lägsta börvärde (°C)",
+          "floor_zone_office_rooms": "Kontor – rum",
+          "floor_zone_office_floor": "Kontor – lägsta börvärde (°C)",
+          "floor_zone_wet_rooms": "Våtrum – rum",
+          "floor_zone_wet_floor": "Våtrum – lägsta börvärde (°C)",
+          "floor_zone_bedroom_rooms": "Sovrum – rum",
+          "floor_zone_bedroom_floor": "Sovrum – lägsta börvärde (°C)",
+          "floor_room_areas": "Rumsytor (m²)"
+        }
+      },
       "charger_menu": {
         "title": "Laddare ({count} tillagda)",
         "description": "Lägg till en laddare eller gå vidare",
@@ -257,6 +274,23 @@
           "legionella_duration_minutes": "Körtid (minuter)",
           "legionella_switch_entity": "Legionella-switch (pannans program)",
           "legionella_target_temp": "Bekräftelsetemp för legionella (°C)"
+        }
+      },
+      "floor_zones_opts": {
+        "title": "Golvvärmezoner",
+        "description": "Rumstermostater per zon och lägsta börvärde (golv) per zon. Sänkningen per zon ställs med entiteterna \"Sänkning …\" och gäller när brytaren \"Golvvärmezoner\" är på. Rumsytor anges som \"allrum=33.6, tv_rum=13.9\" och används för att vikta värmeandelen; tomt = lika vikt.",
+        "data": {
+          "floor_zone_rare_rooms": "Sällan använda – rum",
+          "floor_zone_rare_floor": "Sällan använda – lägsta börvärde (°C)",
+          "floor_zone_living_rooms": "Vistelse – rum",
+          "floor_zone_living_floor": "Vistelse – lägsta börvärde (°C)",
+          "floor_zone_office_rooms": "Kontor – rum",
+          "floor_zone_office_floor": "Kontor – lägsta börvärde (°C)",
+          "floor_zone_wet_rooms": "Våtrum – rum",
+          "floor_zone_wet_floor": "Våtrum – lägsta börvärde (°C)",
+          "floor_zone_bedroom_rooms": "Sovrum – rum",
+          "floor_zone_bedroom_floor": "Sovrum – lägsta börvärde (°C)",
+          "floor_room_areas": "Rumsytor (m²)"
         }
       },
       "charger_menu_opts": {
@@ -432,6 +466,24 @@
       },
       "aux_heating_24h": {
         "name": "Elpatron uppvärmning senaste dygnet"
+      },
+      "floor_zone_rare_heat_share": {
+        "name": "Värmeandel Sällan använda"
+      },
+      "floor_zone_living_heat_share": {
+        "name": "Värmeandel Vistelse"
+      },
+      "floor_zone_office_heat_share": {
+        "name": "Värmeandel Kontor"
+      },
+      "floor_zone_wet_heat_share": {
+        "name": "Värmeandel Våtrum"
+      },
+      "floor_zone_bedroom_heat_share": {
+        "name": "Värmeandel Sovrum"
+      },
+      "floor_setback_value": {
+        "name": "Golvvärme – möjlig besparing"
       }
     },
     "switch": {
@@ -442,6 +494,10 @@
       "force_charge_battery": {
         "name": "Tvångsladdning batteri",
         "description": "Tvingar batteriet att ladda från nätet oavsett pris. Används manuellt för att snabbt fylla batteriet."
+      },
+      "floor_zones": {
+        "name": "Golvvärmezoner",
+        "description": "Sänker rummens börvärden enligt zonernas sänkning. Av = rummen tillbaka till sina vanliga börvärden."
       }
     },
     "number": {
@@ -452,6 +508,21 @@
       "battery_max_soc": {
         "name": "Batteri max SOC",
         "description": "Högsta tillåtna SOC för batteriet. Planen och kontrollern laddar aldrig över denna gräns; utrymme inför negativa priser planeras av planen. En ändring sparas i inställningarna och laddar om integrationen."
+      },
+      "floor_zone_rare_setback": {
+        "name": "Sänkning Sällan använda"
+      },
+      "floor_zone_living_setback": {
+        "name": "Sänkning Vistelse"
+      },
+      "floor_zone_office_setback": {
+        "name": "Sänkning Kontor"
+      },
+      "floor_zone_wet_setback": {
+        "name": "Sänkning Våtrum"
+      },
+      "floor_zone_bedroom_setback": {
+        "name": "Sänkning Sovrum"
       }
     },
     "select": {

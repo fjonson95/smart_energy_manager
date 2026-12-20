@@ -58,7 +58,9 @@ from .const import (
     CONF_BATTERY_POWER_INVERTED,
     CONF_ETA_ROUNDTRIP, DEFAULT_ETA_ROUNDTRIP,
     CONF_EV_RESERVE_MARGIN_KWH, DEFAULT_EV_RESERVE_MARGIN_KWH,
+    CONF_FLOOR_ZONE_ROOMS, CONF_FLOOR_ZONE_FLOOR, CONF_FLOOR_ROOM_AREAS,
 )
+from .floor_zones import DEFAULT_ZONE_FLOOR_C, ZONES
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -223,6 +225,19 @@ def _legionella_schema(d: dict) -> vol.Schema:
     })
 
 
+def _floor_zones_schema(d: dict) -> vol.Schema:
+    fields = {}
+    for z in ZONES:
+        fields[vol.Optional(CONF_FLOOR_ZONE_ROOMS[z], default=list(_d(d, CONF_FLOOR_ZONE_ROOMS[z]) or []))] = (
+            selector.EntitySelector(selector.EntitySelectorConfig(domain="climate", multiple=True))
+        )
+        fields[vol.Optional(CONF_FLOOR_ZONE_FLOOR[z], default=_d(d, CONF_FLOOR_ZONE_FLOOR[z]) or DEFAULT_ZONE_FLOOR_C[z])] = (
+            selector.NumberSelector(selector.NumberSelectorConfig(min=5, max=25, step=0.5, mode=selector.NumberSelectorMode.BOX))
+        )
+    fields[vol.Optional(CONF_FLOOR_ROOM_AREAS, default=_d(d, CONF_FLOOR_ROOM_AREAS) or "")] = str
+    return vol.Schema(fields)
+
+
 def _charger_schema(d: dict) -> vol.Schema:
     """Schema för en laddare (hårdvara)."""
     return vol.Schema({
@@ -357,8 +372,14 @@ class SmartEnergyManagerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_legionella(self, user_input=None):
         if user_input is not None:
             self._data.update(user_input)
-            return await self.async_step_charger_menu()
+            return await self.async_step_floor_zones()
         return self.async_show_form(step_id="legionella", data_schema=_legionella_schema({}))
+
+    async def async_step_floor_zones(self, user_input=None):
+        if user_input is not None:
+            self._data.update(user_input)
+            return await self.async_step_charger_menu()
+        return self.async_show_form(step_id="floor_zones", data_schema=_floor_zones_schema({}))
 
     # ── Steg 6: Laddarmeny ───────────────────────────────────────────
 
@@ -494,8 +515,15 @@ class SmartEnergyOptionsFlow(config_entries.OptionsFlow):
     async def async_step_legionella_opts(self, user_input=None):
         if user_input is not None:
             self._data.update(_normalise(user_input))
-            return await self.async_step_charger_menu_opts()
+            return await self.async_step_floor_zones_opts()
         return self.async_show_form(step_id="legionella_opts", data_schema=_legionella_schema(self._base))
+
+    async def async_step_floor_zones_opts(self, user_input=None):
+        if user_input is not None:
+            # Inte _normalise: en tömd rumslista ska vara [], och ytorna en sträng.
+            self._data.update(user_input)
+            return await self.async_step_charger_menu_opts()
+        return self.async_show_form(step_id="floor_zones_opts", data_schema=_floor_zones_schema(self._base))
 
     # ── Steg 6: Laddarmeny ───────────────────────────────────────────
 

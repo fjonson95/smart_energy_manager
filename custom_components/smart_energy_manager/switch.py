@@ -20,6 +20,7 @@ async def async_setup_entry(
     async_add_entities([
         ForceEVChargeSwitch(coordinator, entry),
         ForceChargeBatterySwitch(coordinator, entry),
+        FloorZonesSwitch(coordinator, entry),
     ])
 
 
@@ -79,4 +80,32 @@ class ForceChargeBatterySwitch(_BaseSEMSwitch):
     async def async_turn_off(self, **kwargs) -> None:
         self.coordinator.operating_mode = MODE_AUTO
         await self.coordinator.async_request_refresh()
+        self.async_write_ha_state()
+
+
+class FloorZonesSwitch(_BaseSEMSwitch):
+    """Golvvärmezonerna: sänkningarna gäller bara när den här är på."""
+    _attr_unique_id = "sem_floor_zones"
+    _attr_translation_key = "floor_zones"
+    _attr_icon = "mdi:heating-coil"
+
+    @property
+    def is_on(self) -> bool:
+        return self.coordinator.floor_zones.enabled
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        fz = self.coordinator.floor_zones
+        return {
+            "rooms": {e: {"normal": r.normal, "written": r.written} for e, r in fz.rooms.items()},
+            "setbacks": dict(fz.setbacks),
+            "floors": dict(fz.floors),
+        }
+
+    async def async_turn_on(self, **kwargs) -> None:
+        await self.coordinator.async_set_floor_zones(enabled=True)
+        self.async_write_ha_state()
+
+    async def async_turn_off(self, **kwargs) -> None:
+        await self.coordinator.async_set_floor_zones(enabled=False)
         self.async_write_ha_state()

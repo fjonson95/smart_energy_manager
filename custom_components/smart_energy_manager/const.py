@@ -233,6 +233,12 @@ CONF_COMPRESSOR_HEATING_ENERGY_ENTITY = "compressor_heating_energy_entity"
 CONF_AUX_HEATING_ENERGY_ENTITY = "aux_heating_energy_entity"
 CONF_HEAT_PUMP_ALARM_NOTIFY = "heat_pump_alarm_notify_service"
 
+# Golvvärmezoner (floor_zones.py): rumstermostater per zon, golv per zon och
+# rumsytor ("allrum=33.6, tv_rum=13.9") för den ytviktade värmeandelen.
+CONF_FLOOR_ZONE_ROOMS = {z: f"floor_zone_{z}_rooms" for z in ("rare", "living", "office", "wet", "bedroom")}
+CONF_FLOOR_ZONE_FLOOR = {z: f"floor_zone_{z}_floor" for z in ("rare", "living", "office", "wet", "bedroom")}
+CONF_FLOOR_ROOM_AREAS = "floor_room_areas"
+
 # ── Prisplanering ─────────────────────────────────────────────────────────────
 CONF_YESTERDAY_CONSUMPTION_ENTITY = "yesterday_consumption_entity"
 CONF_OUTDOOR_TEMP_ENTITY = "outdoor_temp_entity"

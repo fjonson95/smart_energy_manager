@@ -4,6 +4,15 @@ All notable changes to Smart Energy Manager. See [README.md](README.md) for the 
 
 Backtest figures are savings against a house without a battery. From 0.9.81 they are inventory-adjusted (energy left in the battery counts): summer = `testdata/history`, winter = Jan–Apr 2026, "without hindsight" = 27 Oct–10 Nov and 10–14 Nov with real Solcast forecasts.
 
+## 0.9.98 – 2026-12-20 – Floor heating zones and possible saving
+
+**New**
+- Floor heating zones: the room thermostats are grouped into five zones (Rarely used, Bedrooms, Living, Office, Wet rooms) under Options → "Floor heating zones". With the "Floor heating zones" switch and the "Setback <zone>" number, a zone's rooms are lowered by 0–4 degrees, never below the zone's floor. Off or manual mode returns the rooms to their usual setpoints, and a setpoint changed by hand becomes the room's new usual value.
+- The "Heating share <zone>" sensor shows how much of the last day the zone's rooms were heating, weighted by room area.
+- The "Floor heating – possible saving" sensor works out each morning what a setback would have saved yesterday, in the hours the battery was empty and the house bought power. Its attributes show the window, the prices and the totals for 30 days and the season.
+
+**Verified:** pytest 138 (with and without Home Assistant) · backtests unchanged (summer 212.95 · winter 1,357.69 SEK)
+
 ## 0.9.97 – 2026-12-20 – The plan card explains the plan
 
 **New**

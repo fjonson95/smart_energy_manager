@@ -83,6 +83,12 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await coordinator.async_zero_battery()
     except Exception:
         _LOGGER.exception("Kunde inte nollställa batteriet vid avlastning")
+    # Avinstallerad eller avstängd integration får inte lämna rummen sänkta; vid
+    # omladdning lägger nästa cykel tillbaka sänkningen.
+    try:
+        await coordinator.async_restore_floor_zones()
+    except Exception:
+        _LOGGER.exception("Kunde inte återställa golvvärmezonernas börvärden")
 
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:

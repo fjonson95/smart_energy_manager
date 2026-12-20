@@ -106,6 +106,23 @@
           "legionella_target_temp": "Legionella confirmation temperature (°C)"
         }
       },
+      "floor_zones": {
+        "title": "Floor heating zones",
+        "description": "Room thermostats per zone and the lowest setpoint (floor) per zone. The setback per zone is set with the \"Setback …\" entities and applies while the \"Floor heating zones\" switch is on. Room areas are written as \"allrum=33.6, tv_rum=13.9\" and weight the heating share; empty = equal weight.",
+        "data": {
+          "floor_zone_rare_rooms": "Rarely used – rooms",
+          "floor_zone_rare_floor": "Rarely used – lowest setpoint (°C)",
+          "floor_zone_living_rooms": "Living – rooms",
+          "floor_zone_living_floor": "Living – lowest setpoint (°C)",
+          "floor_zone_office_rooms": "Office – rooms",
+          "floor_zone_office_floor": "Office – lowest setpoint (°C)",
+          "floor_zone_wet_rooms": "Wet rooms – rooms",
+          "floor_zone_wet_floor": "Wet rooms – lowest setpoint (°C)",
+          "floor_zone_bedroom_rooms": "Bedrooms – rooms",
+          "floor_zone_bedroom_floor": "Bedrooms – lowest setpoint (°C)",
+          "floor_room_areas": "Room areas (m²)"
+        }
+      },
       "charger_menu": {
         "title": "Chargers ({count} added)",
         "description": "Add a charger or continue",
@@ -257,6 +274,23 @@
           "legionella_duration_minutes": "Run duration (minutes)",
           "legionella_switch_entity": "Legionella switch (boiler program)",
           "legionella_target_temp": "Legionella confirmation temperature (°C)"
+        }
+      },
+      "floor_zones_opts": {
+        "title": "Floor heating zones",
+        "description": "Room thermostats per zone and the lowest setpoint (floor) per zone. The setback per zone is set with the \"Setback …\" entities and applies while the \"Floor heating zones\" switch is on. Room areas are written as \"allrum=33.6, tv_rum=13.9\" and weight the heating share; empty = equal weight.",
+        "data": {
+          "floor_zone_rare_rooms": "Rarely used – rooms",
+          "floor_zone_rare_floor": "Rarely used – lowest setpoint (°C)",
+          "floor_zone_living_rooms": "Living – rooms",
+          "floor_zone_living_floor": "Living – lowest setpoint (°C)",
+          "floor_zone_office_rooms": "Office – rooms",
+          "floor_zone_office_floor": "Office – lowest setpoint (°C)",
+          "floor_zone_wet_rooms": "Wet rooms – rooms",
+          "floor_zone_wet_floor": "Wet rooms – lowest setpoint (°C)",
+          "floor_zone_bedroom_rooms": "Bedrooms – rooms",
+          "floor_zone_bedroom_floor": "Bedrooms – lowest setpoint (°C)",
+          "floor_room_areas": "Room areas (m²)"
         }
       },
       "charger_menu_opts": {
@@ -432,6 +466,24 @@
       },
       "aux_heating_24h": {
         "name": "Aux heater heating last 24 h"
+      },
+      "floor_zone_rare_heat_share": {
+        "name": "Heating share Rarely used"
+      },
+      "floor_zone_living_heat_share": {
+        "name": "Heating share Living"
+      },
+      "floor_zone_office_heat_share": {
+        "name": "Heating share Office"
+      },
+      "floor_zone_wet_heat_share": {
+        "name": "Heating share Wet rooms"
+      },
+      "floor_zone_bedroom_heat_share": {
+        "name": "Heating share Bedrooms"
+      },
+      "floor_setback_value": {
+        "name": "Floor heating – possible saving"
       }
     },
     "switch": {
@@ -442,6 +494,10 @@
       "force_charge_battery": {
         "name": "Force Charge Battery from Grid",
         "description": "Forces the battery to charge from the grid regardless of price. Use manually to quickly top up the battery."
+      },
+      "floor_zones": {
+        "name": "Floor heating zones",
+        "description": "Lowers the room setpoints by each zone's setback. Off = rooms back to their usual setpoints."
       }
     },
     "number": {
@@ -452,6 +508,21 @@
       "battery_max_soc": {
         "name": "Battery Max SOC",
         "description": "Highest allowed battery SOC. The plan and the controller never charge above it; room ahead of negative prices is scheduled by the plan. A change is saved to the options and reloads the integration."
+      },
+      "floor_zone_rare_setback": {
+        "name": "Setback Rarely used"
+      },
+      "floor_zone_living_setback": {
+        "name": "Setback Living"
+      },
+      "floor_zone_office_setback": {
+        "name": "Setback Office"
+      },
+      "floor_zone_wet_setback": {
+        "name": "Setback Wet rooms"
+      },
+      "floor_zone_bedroom_setback": {
+        "name": "Setback Bedrooms"
       }
     },
     "select": {

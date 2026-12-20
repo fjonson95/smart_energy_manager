@@ -352,6 +352,7 @@ Fråga (16 dec): vad hade en prisstyrd golvvärmesänkning varit värd de timmar
 - Bästa dygn: 4 dec +8,60 kr (17–20, 6,24 → 3,07 kr/kWh), 14 dec +7,17 kr (17–19, 5,65 → 2,97), 7 dec +3,60, 9 dec +3,27.
 - December är inte representativ: kompressorn stod i larm 3–16 dec och patronen värmde (COP 1). Där sparar varje sänkt kWh värme en hel kWh el, vilket modellen inte ens räknar med.
 - **Slutsats:** med fungerande kompressor är sänkningen när batteriet är slut värd ~5–10 kr per månad, grovt 30–60 kr per uppvärmningssäsong. Zonstyrningen (H1–H2) byggs inte; beslutet 2026-11-23 står sig. Tomma rum (Emmas gamla, sovrum Olivia, kök) står redan idle över sina börvärden och värms nerifrån, så en permanent sänkning där sparar nästan inget; effekten finns i rummen som värmer (allrum 22 °C, badrum 22 °C, badrum uppe, tv-rum, gamla kontoret).
+- **Uppföljning 2026-12-20:** H1 (fasta sänkningar per zon) och sensorn "Golvvärme – möjlig besparing" byggdes ändå i 0.9.98, så att värdet mäts löpande i stället för i efterhand och sänkningarna kan provas för komfortens skull. Den prisstyrda H2 väntar tills sensorn visar mer än ~200 kr på en säsong. Se avsnitt 7.1.
 
 **Kompressorlarmet:** se docs/decisions.md 2026-12-16. Värmepumpens el 4–16 dec var ~1 050 kWh (55–66 kWh/dygn vid +4 °C, 104–119 kWh vid −4…−7 °C) mot 27–34 kWh/dygn vid −3…0 °C i slutet av november.
 
@@ -407,6 +408,24 @@ I `custom_components/smart_energy_manager/heat_planner.py`:
    orsak (samma mönster som Legionella), översättningar sv/en, changelog +
    versionsbump enligt CLAUDE.md.
 5. **Kopplas aldrig förrän** steg-testet i avsnitt 8 är gjort.
+
+### 7.1 Byggt i 0.9.98: zoner (H1) och besparingssensorn
+
+H1 rör inte pannans `seltemp`; den sänker rumstermostaternas börvärden (Uponor, `climate.set_temperature`). Logiken ligger i `floor_zones.py` (ren, testad i `tests/test_floor_zones.py`).
+
+- **Zoner** (Alternativ → "Golvvärmezoner"): fem zoner med rum och golv. Uppsättningen 2026-12-20:
+
+  | Zon | Rum | Golv |
+  |---|---|---|
+  | Sällan använda | allrum, tv_rum, gammla_kontor, sovrum_olivia | 17 °C |
+  | Sovrum | sovrum_r_f, emmas_gammla | 17,5 °C |
+  | Vistelse | vardagsrum, koket, hallen, renee_lekrum | 19,5 °C |
+  | Kontor | kontor | 19,5 °C |
+  | Våtrum | badrum, badrum_uppe | 20 °C |
+
+- **Styrning:** brytaren "Golvvärmezoner" och ett nummer "Sänkning <zon>" (0–4 K). SEM skriver `max(golv, normal − sänkning)`, aldrig över rummets vanliga värde. Det vanliga värdet sparas i `.storage/smart_energy_manager_floor_zones`. Ett värde som ändras för hand medan SEM styr blir rummets nya vanliga värde; inom 3 min efter en skrivning räknas en avvikelse som termostatens fördröjning. Av, `manual` eller urladdning av integrationen → rummen tillbaka. Otillgängliga termostater hoppas över.
+- **Värmeandel <zon>:** andelen av senaste 24 h som rummen har `hvac_action = heating`, viktad med rumsytan (fältet "Rumsytor"). PWM-attributet används inte; det är ett steg (28/50/75/85), inte en andel.
+- **Golvvärme – möjlig besparing:** timrader (köppris, nätimport, värmepumpens el, lägsta SOC) samlas varje cykel. Kl 06 räknas gårdagen med H0-modellen i 4.8: en sänkning som börjar under gårdagen, bara i timmar med import ≥ 0,5 kWh och SOC ≤ min-SOC + 2, 60 % av pumpens el, högst 3 kWh och 6 h; återhämtning med samma el + 10 % i de billigaste timmarna inom 6 h, högst 1,5 kW. Värdet är dygnets bästa tillfälle i kronor; ett dygn med färre än 20 mätta timmar räknas inte. Attribut: fönstret, priserna, summa 30 dygn och säsongen (från 1 okt).
 
 ---
 

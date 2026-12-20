@@ -4,6 +4,15 @@ Alla nämnvärda ändringar i Smart Energy Manager. Se [README.sv.md](README.sv.
 
 Backtestsiffror är besparing mot ett hus utan batteri. Från 0.9.81 är de lagerjusterade (energin kvar i batteriet räknas med): sommar = `testdata/history`, vinter = jan–apr 2026, "utan facit" = 27 okt–10 nov och 10–14 nov med riktiga Solcast-prognoser.
 
+## 0.9.98 – 2026-12-20 – Golvvärmezoner och möjlig besparing
+
+**Nytt**
+- Golvvärmezoner: rumstermostaterna delas in i fem zoner (Sällan använda, Sovrum, Vistelse, Kontor, Våtrum) under Alternativ → "Golvvärmezoner". Med brytaren "Golvvärmezoner" och numret "Sänkning <zon>" sänks zonens rum med 0–4 grader, aldrig under zonens golv. Av eller manuellt läge ger rummen tillbaka sina vanliga börvärden, och ett börvärde som ändras för hand blir rummets nya vanliga värde.
+- Sensorn "Värmeandel <zon>" visar hur stor del av senaste dygnet zonens rum har värmt, viktat med rumsytan.
+- Sensorn "Golvvärme – möjlig besparing" räknar varje morgon vad en sänkning hade sparat i går, de timmar batteriet var slut och huset köpte el. Attributen visar fönstret, priserna och summan för 30 dygn och säsongen.
+
+**Verifierat:** pytest 138 (med och utan Home Assistant) · backtester oförändrade (sommar 212,95 · vinter 1 357,69 kr)
+
 ## 0.9.97 – 2026-12-20 – Planeringskortet förklarar planen
 
 **Nytt**

@@ -14,6 +14,7 @@ from .const import (
     CONF_BATTERY_MIN_SOC, CONF_BATTERY_MAX_SOC,
 )
 from .coordinator import SmartEnergyCoordinator
+from .floor_zones import MAX_SETBACK_K
 
 
 async def async_setup_entry(
@@ -25,6 +26,8 @@ async def async_setup_entry(
     async_add_entities([
         BatteryMinSocNumber(coordinator, entry),
         BatteryMaxSocNumber(coordinator, entry),
+        *(FloorZoneSetbackNumber(coordinator, entry, zone)
+          for zone, rooms in coordinator.floor_zones.rooms_by_zone.items() if rooms),
     ])
 
 
@@ -124,3 +127,39 @@ class BatteryMaxSocNumber(_BaseSEMNumber):
 
     def _update_controller(self):
         self.coordinator._controller.battery_max_soc = self._value
+
+
+class FloorZoneSetbackNumber(CoordinatorEntity, NumberEntity):
+    """Sänkning per golvvärmezon. Värdet sparas i zonernas Store, inte i options –
+    en ändring i options laddar om integrationen och återställer rummen i onödan."""
+    _attr_has_entity_name = True
+    _attr_mode = NumberMode.SLIDER
+    _attr_native_unit_of_measurement = "K"
+    _attr_native_min_value = 0.0
+    _attr_native_max_value = MAX_SETBACK_K
+    _attr_native_step = 0.5
+    _attr_icon = "mdi:thermometer-minus"
+
+    def __init__(self, coordinator: SmartEnergyCoordinator, entry: ConfigEntry, zone: str):
+        super().__init__(coordinator)
+        self._entry = entry
+        self._zone = zone
+        self._attr_unique_id = f"sem_floor_zone_{zone}_setback"
+        self._attr_translation_key = f"floor_zone_{zone}_setback"
+
+    @property
+    def device_info(self):
+        return {
+            "identifiers": {(DOMAIN, self._entry.entry_id)},
+            "name": "Smart Energy Manager",
+            "manufacturer": "Custom",
+            "model": "Smart Energy Manager",
+        }
+
+    @property
+    def native_value(self) -> float:
+        return self.coordinator.floor_zones.setbacks[self._zone]
+
+    async def async_set_native_value(self, value: float) -> None:
+        await self.coordinator.async_set_floor_zones(zone=self._zone, setback=float(value))
+        self.async_write_ha_state()

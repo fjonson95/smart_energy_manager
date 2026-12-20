@@ -105,6 +105,13 @@ async def async_setup_entry(
     if coordinator._config.get(CONF_COMPRESSOR_HEATING_ENERGY_ENTITY) and coordinator._config.get(CONF_AUX_HEATING_ENERGY_ENTITY):
         entities.append(AuxHeating24hSensor(coordinator, entry))
 
+    if any(coordinator.floor_zones.rooms_by_zone.values()):
+        entities.append(FloorSetbackValueSensor(coordinator, entry))
+        entities += [
+            FloorZoneHeatShareSensor(coordinator, entry, zone)
+            for zone, rooms in coordinator.floor_zones.rooms_by_zone.items() if rooms
+        ]
+
     # Plansensorer (plan vs faktisk)
     entities += [
         DayPlanActionSensor(coordinator, entry),
@@ -458,6 +465,71 @@ class AuxHeating24hSensor(_BaseEnergySensor):
         if not m:
             return {}
         return {"compressor_heating_24h_kwh": m.compressor_kwh(dt_util.now(), timedelta(hours=24))}
+
+
+class FloorZoneHeatShareSensor(_BaseEnergySensor):
+    """Andel av senaste dygnet som zonens rum värmt, viktat med rumsytan."""
+    _attr_native_unit_of_measurement = "%"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_icon = "mdi:radiator"
+
+    def __init__(self, coordinator, entry, zone: str):
+        super().__init__(coordinator, entry)
+        self._zone = zone
+        self._attr_unique_id = f"sem_floor_zone_{zone}_heat_share"
+        self._attr_translation_key = f"floor_zone_{zone}_heat_share"
+
+    @property
+    def native_value(self):
+        c = self.coordinator
+        share = c.heat_share.zone_share(
+            c.heat_share.room_shares(dt_util.now()), c.floor_zones.rooms_by_zone[self._zone], c.floor_room_areas)
+        return round(share * 100, 1) if share is not None else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        c = self.coordinator
+        shares = c.heat_share.room_shares(dt_util.now())
+        return {
+            "rooms": {e: round(shares[e] * 100, 1) for e in c.floor_zones.rooms_by_zone[self._zone] if e in shares},
+            "areas_m2": {e: c.floor_room_areas[e] for e in c.floor_zones.rooms_by_zone[self._zone]
+                         if e in c.floor_room_areas},
+        }
+
+
+class FloorSetbackValueSensor(_BaseEnergySensor):
+    """Vad en golvvärmesänkning hade sparat i går, de timmar batteriet var slut
+    (H0-modellen, docs/golvvarme_styrning.md). Räknas kl 06 för gårdagen."""
+    _attr_unique_id = "sem_floor_setback_value"
+    _attr_translation_key = "floor_setback_value"
+    _attr_native_unit_of_measurement = "SEK"
+    _attr_device_class = SensorDeviceClass.MONETARY
+    _attr_icon = "mdi:piggy-bank-outline"
+
+    def _latest(self):
+        days = self.coordinator.setback_value.days
+        return (max(days), days[max(days)]) if days else (None, None)
+
+    @property
+    def native_value(self):
+        _, d = self._latest()
+        return d.get("value_sek") if d else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        tr = self.coordinator.setback_value
+        key, d = self._latest()
+        today = dt_util.now().date()
+        season_start = today.replace(month=10, day=1)
+        if season_start > today:
+            season_start = season_start.replace(year=today.year - 1)
+        return {
+            "date": key,
+            **{k: v for k, v in (d or {}).items() if k != "value_sek"},
+            "last_30_days_sek": tr.total(today - timedelta(days=30)),
+            "season_sek": tr.total(season_start),
+            "season_start": season_start.isoformat(),
+        }
 
 
 class SmartEnergyHouseLoadSensor(_BaseEnergySensor):

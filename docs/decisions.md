@@ -1014,6 +1014,16 @@ Samtidigt: "Elpatron uppvärmning senaste dygnet" hade `device_class energy` + `
 
 **Notisen nådde fel telefon (samma kväll, 0.9.95).** Två Galaxy S24+ (SM-S926B) är registrerade i mobilappen: "Fredrik Mobil" (entitet `notify.sm_s926b`, ingen `notify.mobile_app_*`-tjänst) och en annan "SM-S926B" (`notify.sm_s926b_2` och tjänsten `notify.mobile_app_sm_s926b`). Testnotiser A (tjänsten) och B (`notify.send_message` mot `notify.sm_s926b`) visade att bara B når användaren. Notisfältet tömdes i HA i väntan på rättningen; 0.9.95 skickar via `notify.send_message` när fältet är en befintlig notify-entitet, annars som tjänst.
 
+## 2026-12-20 – Golvvärmezoner (H1) och besparingssensorn byggs (0.9.98)
+
+**Bakgrund:** H0 (docs/golvvarme_styrning.md 4.8) gav ~30–60 kr per säsong för en sänkning när batteriet är slut, under grinden 200 kr som H2 (prisstyrd sänkning) skulle kräva. Användaren vill ändå ha fasta sänkningar per zon för de rum som används sällan, och ett löpande mått på vad prisstyrningen hade varit värd.
+
+**Beslut:**
+- H1 = fasta sänkningar per zon på rumstermostaterna (Uponor `climate`), inte på pannans `seltemp`. Fem zoner med golv 17–20 °C; standardsänkning 0 och brytaren av, så inget ändras förrän användaren ställer in det.
+- Rummets vanliga börvärde lagras i en Store. En handändring blir nytt normalvärde (efter 3 min fördröjningsfönster); återställning vid av, `manual` och urladdning.
+- Värmeandelen räknas på `hvac_action = heating`, tidsviktad. PWM-attributet är ett steg, inte en andel (mätt 2026-11).
+- Sensorn "Golvvärme – möjlig besparing" kör H0-modellen dagligen kl 06 på mätta timrader, och H2 tas upp först när säsongssumman passerar ~200 kr. Kontroll: 4 dec-exemplet ger 3 × 6,24 − 3,3 × 3,07 = 8,59 kr (`test_best_setback_matches_h0_on_4_dec`).
+
 ## 2026-12-20 – Skyddet före prispubliceringen (P05) behålls; planen förklaras i kortet (0.9.97)
 
 **Bakgrund:** 19 dec 11:04 – 20 dec stod batteriet på 98–99 % utan urladdning. 19 dec kväll (köp 2,5–2,8 kr) och natten (2,4–2,7 kr) sparade planen batteriet till 20 dec (köp 2,9–3,36 kr) – rätt, eftersom ingen billig natt fanns att ladda om på (2,6 kr / 0,848 ≈ 3,1 kr per kWh i batteriet). 20 dec 09:30 visade kortet hela dygnet "idle": måndagens priser saknades, och DP värderar då lagrad energi upp till morgondagens väntade underskott (42 kWh → hela batteriet) till dagens högsta köppris 3,33 kr. En urladdning ger högst 3,33 × √η, så före ~13 kan planen aldrig ladda ur. Inget i kortet sa det.
