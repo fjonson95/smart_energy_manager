@@ -4,6 +4,14 @@ All notable changes to Smart Energy Manager. See [README.md](README.md) for the 
 
 Backtest figures are savings against a house without a battery. From 0.9.81 they are inventory-adjusted (energy left in the battery counts): summer = `testdata/history`, winter = Jan–Apr 2026, "without hindsight" = 27 Oct–10 Nov and 10–14 Nov with real Solcast forecasts.
 
+## 0.9.99 – 2026-12-21 – The integration serves its cards
+
+**Changed**
+- The charger card and the energy plan card now ship with the integration and are served from `/smart_energy_manager/smart-energy-manager-cards.js`. The integration adds that dashboard resource itself, with the version in the address, so a HACS update also updates the cards. Remove old resources that point to `/local/…/sem-charger-card.js` or `sem-energy-plan-card.js`, and the separate HACS Frontend install if you have one.
+- Requires Home Assistant 2024.7 or later.
+
+**Verified:** pytest 138 (with and without Home Assistant) · backtests unchanged (summer 212.95 · winter 1,357.69 SEK)
+
 ## 0.9.98 – 2026-12-20 – Floor heating zones and possible saving
 
 **New**

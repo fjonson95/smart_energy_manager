@@ -14,6 +14,12 @@ import pathlib
 ROOT = pathlib.Path(__file__).parent
 SOURCES = ["www/sem-charger-card.js", "www/sem-energy-plan-card.js"]
 OUT = ROOT / "dist" / "smart-energy-manager-cards.js"
+# Integrationen serverar samma fil själv (frontend.py); bara den här kopian
+# följer med när HACS installerar integrationen.
+OUT_INTEGRATION = (
+    ROOT / "custom_components" / "smart_energy_manager" / "frontend"
+    / "smart-energy-manager-cards.js"
+)
 
 HEADER = (
     "/**\n"
@@ -29,6 +35,7 @@ for src in SOURCES:
     parts.append((ROOT / src).read_text(encoding="utf-8"))
     parts.append("\n")
 
-OUT.parent.mkdir(exist_ok=True)
-OUT.write_text("".join(parts), encoding="utf-8", newline="\n")
-print(f"Skrev {OUT} ({OUT.stat().st_size} bytes)")
+for out in (OUT, OUT_INTEGRATION):
+    out.parent.mkdir(exist_ok=True)
+    out.write_text("".join(parts), encoding="utf-8", newline="\n")
+    print(f"Skrev {out} ({out.stat().st_size} bytes)")

@@ -4,6 +4,14 @@ Alla nämnvärda ändringar i Smart Energy Manager. Se [README.sv.md](README.sv.
 
 Backtestsiffror är besparing mot ett hus utan batteri. Från 0.9.81 är de lagerjusterade (energin kvar i batteriet räknas med): sommar = `testdata/history`, vinter = jan–apr 2026, "utan facit" = 27 okt–10 nov och 10–14 nov med riktiga Solcast-prognoser.
 
+## 0.9.99 – 2026-12-21 – Integrationen serverar sina kort
+
+**Ändrat**
+- Laddarkortet och energiplankortet följer nu med integrationen och serveras från `/smart_energy_manager/smart-energy-manager-cards.js`. Integrationen lägger själv till dashboard-resursen, med versionen i adressen, så en HACS-uppdatering uppdaterar också korten. Ta bort gamla resurser som pekar på `/local/…/sem-charger-card.js` eller `sem-energy-plan-card.js`, och en separat HACS Frontend-installation om du har en.
+- Kräver Home Assistant 2024.7 eller senare.
+
+**Verifierat:** pytest 138 (med och utan Home Assistant) · backtester oförändrade (sommar 212,95 · vinter 1 357,69 kr)
+
 ## 0.9.98 – 2026-12-20 – Golvvärmezoner och möjlig besparing
 
 **Nytt**

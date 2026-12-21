@@ -1,15 +1,15 @@
 # Smart Energy Manager – HACS Integration
 
-![Version](https://img.shields.io/badge/version-0.9.98-blue)
+![Version](https://img.shields.io/badge/version-0.9.99-blue)
 
 A HACS integration for Home Assistant that optimizes self-consumption of solar energy with battery, EV charger, and electric boiler/water heater.
 
 Läs detta på svenska: [README.sv.md](https://github.com/fjonson95/smart_energy_manager/blob/main/README.sv.md)
 
-## What's New in 0.9.98
+## What's New in 0.9.99
 
-- Floor heating zones: lower the rooms per zone (0–4 degrees, never below the zone's floor) with a switch and a number per zone; off returns the rooms to their usual setpoints.
-- New sensors: heating share per zone and "Floor heating – possible saving", what a setback would have saved yesterday while the battery was empty.
+- The charger card and the energy plan card ship with the integration, which adds their dashboard resource itself; a HACS update now also updates the cards.
+- Remove old card resources under `/local/` after updating.
 
 Older releases: [CHANGELOG.md](CHANGELOG.md).
 
@@ -292,15 +292,9 @@ The system uses a **separate digital switch** to start the boiler's Legionella p
 5. Settings → Integrations → Add → Smart Energy Manager
 
 ### Lovelace cards (charger card + energy plan card)
-HACS's plugin category only tracks one downloadable file per repository, so both cards ship in a single bundle, `smart-energy-manager-cards.js`, which registers both `sem-charger-card` and `sem-energy-plan-card`.
+The cards come with the integration: no separate install. Both are in one file, `smart-energy-manager-cards.js`, which the integration serves at `/smart_energy_manager/smart-energy-manager-cards.js` and adds as a dashboard resource (`?v=<version>`) every time it starts, so updates reach the browser. Hard-reload the dashboard (Ctrl+Shift+R) after an update and add `sem-charger-card` or `sem-energy-plan-card` as usual.
 
-1. Go to HACS → Frontend → ⋮ → Custom repositories
-2. Add `https://github.com/fjonson95/smart_energy_manager`, category: Plugin — this is the same repository URL as the integration, added a second time under a different category
-3. Install "Smart Energy Manager"
-4. Settings → Dashboards → ⋮ → Resources → Add Resource → `/hacsfiles/smart_energy_manager/smart-energy-manager-cards.js`, type: JavaScript Module (HACS adds this automatically on recent Home Assistant versions)
-5. Hard-reload the dashboard (Ctrl+Shift+R) and add either card as usual
-
-Manual (non-HACS) install still works: copy `www/sem-charger-card.js` and `www/sem-energy-plan-card.js` to `/config/www/` separately and add each as its own resource.
+If your dashboards are in YAML mode, add the resource yourself: `/smart_energy_manager/smart-energy-manager-cards.js`, type `module`. Remove older resources that point to `/local/…/sem-*.js` or `/hacsfiles/smart_energy_manager/…`, otherwise the cards load twice.
 
 ---
 

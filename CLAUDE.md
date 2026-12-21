@@ -33,6 +33,7 @@ custom_components/smart_energy_manager/
   savings_tracker.py    # Daglig besparing mot hus utan batteri
   solar_snow.py         # Ren logik – snötäckta paneler: solfaktor per dygn till planen
   heat_pump_alarm.py    # Ren logik – värmepumpens kompressorlarm och patron-energikontroll
+  frontend.py           # Serverar korten (frontend/) och håller Lovelace-resursen på aktuell version
   floor_zones.py        # Ren logik – golvvärmezoner (rumsbörvärden), värmeandel, sänkningsvärdet (H0)
   binary_sensor.py      # "Värmepump i larm"
   sensor.py             # Alla HA-sensorer inkl. batterikostnadsackumulatorer
@@ -45,7 +46,7 @@ custom_components/smart_energy_manager/
 www/
   sem-charger-card.js       # Lovelace-kort för laddare
   sem-energy-plan-card.js   # Lovelace-kort för dagsplanen
-dist/smart-energy-manager-cards.js  # HACS-bundle av båda korten (byggs med build_hacs_bundle.py)
+dist/smart-energy-manager-cards.js  # Bundle av båda korten (byggs med build_hacs_bundle.py, som också skriver custom_components/…/frontend/)
 
 tests/                  # pytest utan HA (stub i conftest.py), inkl. sommarbacktesten
 testdata/backtest.py    # Spelar upp historik genom planerare + controller + executor
@@ -140,7 +141,7 @@ Kör `python -m pytest` (≈10 s, inkl. sommarbacktesten som regressionstest) oc
 2. Kopiera `custom_components/smart_energy_manager/` till HA via Samba/SCP
 3. Starta om HA-integrationen (Developer Tools → YAML → Reload) eller starta om hela HA
 4. Kontrollera loggar under `Settings → System → Logs` eller filtrera på `smart_energy_manager`
-5. För kortändringar: kopiera `www/sem-charger-card.js`/`www/sem-energy-plan-card.js` och hårdladda webbläsaren (Ctrl+Shift+R). Kör även `python build_hacs_bundle.py` innan commit – HACS-plugin-resursen (`dist/smart-energy-manager-cards.js`) checkas in, byggs inte av HACS vid installation.
+5. För kortändringar: redigera `www/sem-*.js` och kör `python build_hacs_bundle.py` – bundlen i `custom_components/smart_energy_manager/frontend/` är den integrationen serverar (`/smart_energy_manager/smart-energy-manager-cards.js`, resursen får `?v=<version>` automatiskt) och checkas in tillsammans med `dist/`. Hårdladda webbläsaren (Ctrl+Shift+R).
 
 **För SEM LM Bridge:**
 - Redigera `C:\Users\Fredrik\Documents\sem_lm_bridge\bridge.py` eller `backtest.py`

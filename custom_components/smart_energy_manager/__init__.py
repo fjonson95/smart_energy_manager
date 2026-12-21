@@ -42,6 +42,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Smart Energy Manager from a config entry."""
     hass.data.setdefault(DOMAIN, {})
     _remove_retired_entities(hass)
+    try:
+        # Importeras här: backtesten laddar paketet med en äldre lokal HA som
+        # saknar StaticPathConfig.
+        from .frontend import async_register_cards
+
+        await async_register_cards(hass)
+    except Exception:
+        _LOGGER.exception("Kunde inte registrera Lovelace-korten")
 
     coordinator = SmartEnergyCoordinator(hass, entry)
     await coordinator.async_config_entry_first_refresh()
