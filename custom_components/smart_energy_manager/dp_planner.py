@@ -170,7 +170,6 @@ class DPPlanner:
         pv_production_ratio: float = 1.0,
         yesterday_consumption_kwh: Optional[float] = None,
         house_load_avg_w: Optional[float] = None,
-        ev_reserve_margin_kwh: float = 0.0,
         rolling_consumption_kwh: Optional[float] = None,
         load_shape_p50: Optional[list] = None,
         daily_load_kwh_by_date: Optional[dict] = None,
@@ -204,7 +203,7 @@ class DPPlanner:
         e_min = cap * self.battery_min_soc / 100.0
         e_max = cap * self.battery_max_soc / 100.0
         e_now = min(max(cap * battery_soc_pct / 100.0, e_min), e_max)
-        reserve_kwh = min(e_max, e_min + self.reserve_margin_kwh + max(0.0, ev_reserve_margin_kwh))
+        reserve_kwh = min(e_max, e_min + self.reserve_margin_kwh)
 
         floor_kwh = rolling_consumption_kwh or yesterday_consumption_kwh or 0.0
         eff_daily = max(predicted_daily_kwh, floor_kwh)

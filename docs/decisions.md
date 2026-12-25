@@ -1042,3 +1042,13 @@ Samtidigt: "Elpatron uppvärmning senaste dygnet" hade `device_class energy` + `
 - Repeat + skydd: +13 kr vinter, −1 kr sommar, ~+12 kr/år. Det håller fortfarande batteriet före 13, så det ändrar inte det som syntes i kortet.
 
 **Beslut:** skyddet behålls oförändrat; ingen ändring av slutvärdet för ~12 kr/år. `protect_unpublished` finns kvar som backtestparameter. I stället förklarar planen sig: `plan_summary()` → `DayPlan.summary` (kortet, "Plan: anledning", planloggen) och `protected_kwh`/`protect_price_sek`. Kortets "Kvällsmål" (V-planerarens reserv 8 %) ersatt med "Vid midnatt".
+
+## 2026-12-24 – EV-reserven i batteriplanen tas bort (0.9.100)
+
+**Iakttagelse 23 dec:** batteriet låg på 15–16 % från 17 till midnatt medan huset köpte för ~2,4–2,5 kr, trots att natten därpå kostade ~1,1 kr i köp. Planen 16:45 skulle ladda ur 16:45–18:45 (1,5 kW, 17 → 9 %). Kia valdes 16:58; planen 17:00 hade `reserv 5.0kWh` (min-SOC 2,5 + EV-marginal 2,5 kWh = 16 %) och kvällsurladdningen försvann. V föll från 2,19 till 1,77 och sedan 1,33 kr/kWh.
+
+**Orsak:** `ev_reserve_margin_kwh` (standard 2,5 kWh) lades på reserven när en vald bil låg under SOC-målet och solprognosen var låg. Den är från V-planeraren, där den sparade batterienergi åt bilen. Sedan B5.2 schemalägger DP bilens nätladdning själv (natten 23→24 dec: 7,3 kWh i 16 kvartar), så reserven hindrade bara batteriet från att täcka huset. Bilens SOC-sensor står dessutom still när bilen sover (13 % hela natten), så villkoret "under målet" gällde hela kvällen.
+
+**Kostnad:** ~2,4 kWh som inte laddades ur vid ~2,48 kr ersattes med nattel för ~1,15 kr / η ≈ 1,36 kr, minus cykelkostnad → ~2,5 kr den kvällen; återkommer varje kväll en bil väljs före kvällstoppen.
+
+**Beslut:** reserven i DP är bara min-SOC (B3: reserv 0); inställningen `ev_reserve_margin_kwh` tas bort. Backtesten matade aldrig EV-reserven, så siffrorna är oförändrade.

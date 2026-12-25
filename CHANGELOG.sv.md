@@ -4,6 +4,16 @@ Alla nämnvärda ändringar i Smart Energy Manager. Se [README.sv.md](README.sv.
 
 Backtestsiffror är besparing mot ett hus utan batteri. Från 0.9.81 är de lagerjusterade (energin kvar i batteriet räknas med): sommar = `testdata/history`, vinter = jan–apr 2026, "utan facit" = 27 okt–10 nov och 10–14 nov med riktiga Solcast-prognoser.
 
+## 0.9.100 – 2026-12-24 – Batteriet håller inte inne när en bil är vald
+
+**Rättat**
+- När en bil var vald på vintern höll planen 2,5 kWh extra i batteriet, så huset köpte dyr el på kvällen i stället för att använda den (23 dec: batteriet låg på 15–16 % från 17 till midnatt, ungefär 2,5 kr förlorat). Planen schemalägger redan bilens nätladdning själv, så reserven är nu bara batteriets min-SOC.
+
+**Borttaget**
+- Inställningen "EV-marginal i exportgolvet vid låg sol", som inte längre styr något.
+
+**Verifierat:** pytest 138 (med och utan Home Assistant) · backtester oförändrade (sommar 212,95 · vinter 1 357,69 kr)
+
 ## 0.9.99 – 2026-12-21 – Integrationen serverar sina kort
 
 **Ändrat**

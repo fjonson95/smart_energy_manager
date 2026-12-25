@@ -276,8 +276,6 @@ DP_LOAD_K_KWH_DD       = 2.53
 # EV-marginal i exportgolvet: flat säkerhetsbuffert (inte hela vägen till
 # soc_target) när en bil är vald och kan behöva ladda under ett mörkt/lågsol-
 # fönster. Se energy_planner.py::build_plan().
-CONF_EV_RESERVE_MARGIN_KWH   = "ev_reserve_margin_kwh"
-DEFAULT_EV_RESERVE_MARGIN_KWH = 2.5
 CONF_NEGATIVE_PRICE_THRESHOLD = "negative_price_threshold_sek"
 CONF_PROACTIVE_ABSORPTION_SLOTS = "proactive_absorption_slots"
 CONF_BATTERY_POWER_INVERTED = "battery_power_inverted"
@@ -289,7 +287,7 @@ DEFAULT_ETA_ROUNDTRIP = 0.849            # Batteriets tur-och-retur-verkningsgra
                                           # sensor.sonnen_batt_use_energy / sensor.sonnen_battcharge_energy,
                                           # anläggningens egna AC-räknare, inte en antagen siffra
 
-DEFAULT_CHEAP_CHARGE_MAX_SOLAR_KWH = 10.0   # Lite sol idag/imorgon (kWh): bilens 8 A-schema och EV-reserven
+DEFAULT_CHEAP_CHARGE_MAX_SOLAR_KWH = 10.0   # Lite sol idag/imorgon (kWh): bilens 8 A-schema
 
 # ── Minimitid för extra varmvatten ──────────────────────────────────────────────
 CONF_EXTRA_HOT_WATER_MIN_RUNTIME_MINUTES = "extra_hot_water_min_runtime_minutes"

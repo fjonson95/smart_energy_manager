@@ -1,15 +1,15 @@
 # Smart Energy Manager – HACS Integration
 
-![Version](https://img.shields.io/badge/version-0.9.99-blue)
+![Version](https://img.shields.io/badge/version-0.9.100-blue)
 
 A HACS integration for Home Assistant that optimizes self-consumption of solar energy with battery, EV charger, and electric boiler/water heater.
 
 Läs detta på svenska: [README.sv.md](https://github.com/fjonson95/smart_energy_manager/blob/main/README.sv.md)
 
-## What's New in 0.9.99
+## What's New in 0.9.100
 
-- The charger card and the energy plan card ship with the integration, which adds their dashboard resource itself; a HACS update now also updates the cards.
-- Remove old card resources under `/local/` after updating.
+- The battery no longer holds back 2.5 kWh in the evening when a car is selected; the plan schedules the car's charging itself.
+- The "EV reserve margin under low solar" setting is removed.
 
 Older releases: [CHANGELOG.md](CHANGELOG.md).
 

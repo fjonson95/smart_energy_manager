@@ -57,7 +57,6 @@ from .const import (
     CONF_BASE_DHW_KWH, DEFAULT_BASE_DHW_KWH,
     CONF_BATTERY_POWER_INVERTED,
     CONF_ETA_ROUNDTRIP, DEFAULT_ETA_ROUNDTRIP,
-    CONF_EV_RESERVE_MARGIN_KWH, DEFAULT_EV_RESERVE_MARGIN_KWH,
     CONF_FLOOR_ZONE_ROOMS, CONF_FLOOR_ZONE_FLOOR, CONF_FLOOR_ROOM_AREAS,
 )
 from .floor_zones import DEFAULT_ZONE_FLOOR_C, ZONES
@@ -175,9 +174,6 @@ def _battery_schema(d: dict) -> vol.Schema:
         vol.Optional(CONF_BATTERY_POWER_INVERTED, default=_d(d, CONF_BATTERY_POWER_INVERTED, False)): selector.BooleanSelector(),
         vol.Optional(CONF_ETA_ROUNDTRIP, default=_d(d, CONF_ETA_ROUNDTRIP, DEFAULT_ETA_ROUNDTRIP)): selector.NumberSelector(
             selector.NumberSelectorConfig(min=0.5, max=1.0, step=0.01, mode=selector.NumberSelectorMode.BOX)
-        ),
-        vol.Optional(CONF_EV_RESERVE_MARGIN_KWH, default=_d(d, CONF_EV_RESERVE_MARGIN_KWH, DEFAULT_EV_RESERVE_MARGIN_KWH)): selector.NumberSelector(
-            selector.NumberSelectorConfig(min=0.0, max=20.0, step=0.5, mode=selector.NumberSelectorMode.BOX)
         ),
         vol.Optional(CONF_BATTERY_AC_DISCHARGE_ENERGY_ENTITY, default=_d(d, CONF_BATTERY_AC_DISCHARGE_ENERGY_ENTITY, "")): _opt_entity_selector(),
         vol.Optional(CONF_BATTERY_AC_CHARGE_ENERGY_ENTITY, default=_d(d, CONF_BATTERY_AC_CHARGE_ENERGY_ENTITY, "")): _opt_entity_selector(),

@@ -1,13 +1,13 @@
 # Smart Energy Manager – HACS Integration
 
-![Version](https://img.shields.io/badge/version-0.9.99-blue)
+![Version](https://img.shields.io/badge/version-0.9.100-blue)
 
 En HACS-integration för Home Assistant som optimerar egenförbrukning av solenergi med batteri, EV-laddare och elpanna/varmvattenberedare.
 
-## Nyheter i 0.9.99
+## Nyheter i 0.9.100
 
-- Laddarkortet och energiplankortet följer med integrationen, som själv lägger till dashboard-resursen; en HACS-uppdatering uppdaterar nu också korten.
-- Ta bort gamla kortresurser under `/local/` efter uppdateringen.
+- Batteriet håller inte längre inne 2,5 kWh på kvällen när en bil är vald; planen schemalägger bilens laddning själv.
+- Inställningen "EV-marginal i exportgolvet vid låg sol" är borttagen.
 
 Äldre versioner: [CHANGELOG.sv.md](CHANGELOG.sv.md).
 

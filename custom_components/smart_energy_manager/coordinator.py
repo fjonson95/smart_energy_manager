@@ -61,7 +61,6 @@ from .const import (
     CONF_DISINFECTING_EXTRA_KWH,
     DEFAULT_HEAT_BALANCE_TEMP, DEFAULT_HEAT_FACTOR_KWH_DD, DEFAULT_BASE_DHW_KWH,
     DEFAULT_DISINFECTING_EXTRA_KWH,
-    CONF_EV_RESERVE_MARGIN_KWH, DEFAULT_EV_RESERVE_MARGIN_KWH,
     CONF_BATTERY_POWER_INVERTED,
     CONF_ETA_ROUNDTRIP, DEFAULT_ETA_ROUNDTRIP,
     MODE_AUTO, MODE_MANUAL,
@@ -1947,25 +1946,6 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
                 tuple(c.get(CONF_HEAT_PUMP_PATRON_PHASES, DEFAULT_HEAT_PUMP_PATRON_PHASES)),
             ))
         try:
-            # EV-marginal: flat buffert om NÅGON laddare har en vald
-            # bil under sitt SOC-mål och sol inte räcker idag/imorgon
-            # (lågsol/vinterscenario – annars sköts laddningen av
-            # solöverskottet, ingen extra reserv behövs).
-            _low_solar_today_ev = (
-                state.solar_forecast_today_kwh > 0
-                and state.solar_forecast_today_kwh < DEFAULT_CHEAP_CHARGE_MAX_SOLAR_KWH
-            )
-            _low_solar_tomorrow_ev = state.solar_forecast_tomorrow_kwh < DEFAULT_CHEAP_CHARGE_MAX_SOLAR_KWH
-            _ev_needs_charge = any(
-                ch.connected and ch.active_car_name != NO_CAR_SELECTED
-                and (ch.soc_pct is None or ch.soc_pct < ch.soc_target)
-                for ch in state.chargers
-            )
-            ev_reserve_margin_kwh = (
-                float(c.get(CONF_EV_RESERVE_MARGIN_KWH, DEFAULT_EV_RESERVE_MARGIN_KWH))
-                if _ev_needs_charge and (_low_solar_today_ev or _low_solar_tomorrow_ev)
-                else 0.0
-            )
             await self._update_forecast_temps()
             self._solar_factors = solar_factors(
                 self._snow, dt_util.as_local(now).date(), self._forecast_days_by_date,
@@ -1991,7 +1971,6 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
                 pv_production_ratio=pv_production_ratio,
                 yesterday_consumption_kwh=state.yesterday_consumption_kwh,
                 house_load_avg_w=state.house_load_avg_w,
-                ev_reserve_margin_kwh=ev_reserve_margin_kwh,
                 rolling_consumption_kwh=state.rolling_consumption_kwh,
                 load_shape_p50=self._get_load_shape(0.5),
                 daily_load_kwh_by_date=self._day_plan_levels or None,

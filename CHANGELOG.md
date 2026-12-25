@@ -4,6 +4,16 @@ All notable changes to Smart Energy Manager. See [README.md](README.md) for the 
 
 Backtest figures are savings against a house without a battery. From 0.9.81 they are inventory-adjusted (energy left in the battery counts): summer = `testdata/history`, winter = Jan–Apr 2026, "without hindsight" = 27 Oct–10 Nov and 10–14 Nov with real Solcast forecasts.
 
+## 0.9.100 – 2026-12-24 – The battery no longer holds back when a car is selected
+
+**Fixed**
+- When a car was selected in winter, the plan kept an extra 2.5 kWh in the battery, so the house bought expensive power in the evening instead of using it (23 Dec: the battery stayed at 15–16 % from 17:00 to midnight, about 2.5 SEK lost). The plan already schedules the car's grid charging itself, so the reserve is now only the battery's min SOC.
+
+**Removed**
+- The "EV reserve margin under low solar" setting, which no longer controls anything.
+
+**Verified:** pytest 138 (with and without Home Assistant) · backtests unchanged (summer 212.95 · winter 1,357.69 SEK)
+
 ## 0.9.99 – 2026-12-21 – The integration serves its cards
 
 **Changed**
