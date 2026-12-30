@@ -60,6 +60,8 @@ class DayPlan:
     # dagens högsta köppris i stället för snittet. 0 när morgondagens priser finns.
     protected_kwh: float = 0.0
     protect_price_sek: float = 0.0
+    # Underhållsfulladdning: tidpunkten batteriet ska vara på 100 % (battery_care).
+    full_charge_by: Optional[datetime] = None
 
     def slot_at(self, dt: datetime) -> Optional[PlannedSlot]:
         dt_aware = dt if dt.tzinfo else dt.astimezone()

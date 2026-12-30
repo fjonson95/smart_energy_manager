@@ -4,6 +4,16 @@ All notable changes to Smart Energy Manager. See [README.md](README.md) for the 
 
 Backtest figures are savings against a house without a battery. From 0.9.81 they are inventory-adjusted (energy left in the battery counts): summer = `testdata/history`, winter = Jan–Apr 2026, "without hindsight" = 27 Oct–10 Nov and 10–14 Nov with real Solcast forecasts.
 
+## 0.9.101 – 2026-12-30 – SEM does the battery's full charge before Sonnen takes over
+
+**New**
+- With the new setting "Battery care active", SEM fully charges the battery to 100 % before Sonnen starts its own maintenance charge: from day 23 since the last full charge if there is a cheap window, from day 28 in the cheapest known window. Phase protection limits this charge like any other. The plan summary says it is a maintenance full charge.
+
+**Changed**
+- While Sonnen is doing its own maintenance charge, SEM stops commanding the battery and does not start a Legionella run, not even on the last day.
+
+**Verified:** pytest 148 passed with and without Home Assistant; summer backtest 212.95 SEK, winter 1,357.69 SEK (unchanged). Not yet verified live: a full charge started by SEM.
+
 ## 0.9.100 – 2026-12-24 – The battery no longer holds back when a car is selected
 
 **Fixed**

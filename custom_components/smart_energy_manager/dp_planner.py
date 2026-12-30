@@ -25,6 +25,7 @@ from .const import DP_LOAD_BALANCE_TEMP_C, DP_LOAD_K_KWH_DD
 from .energy_planner import DayPlan, PlannedSlot, _PLAN_HORIZON_H
 
 _STEP_KWH = 0.1
+_FULL_CHARGE_PENALTY = 10.0   # kr per saknad kWh, över alla verkliga elpriser
 
 # Planen får vara högst så här gammal innan exekutorn släpper den och
 # styrningen faller tillbaka på kontrollerns regler utan plan. Den byggs var 15:e min; en
@@ -179,6 +180,7 @@ class DPPlanner:
         phase_limit_a: Optional[float] = None,
         grid_voltage: float = 230.0,
         solar_factor_by_date: Optional[dict] = None,
+        full_charge_by: Optional[datetime] = None,
         **_unused,
     ) -> DayPlan:
         """load_kw_by_start: {slot-start: kW} som ersätter lastmodellen –
@@ -196,12 +198,16 @@ class DPPlanner:
         som inte gick att använda.
 
         solar_factor_by_date: {datum: faktor} för dygn med snötäckta paneler
-        (solar_snow.solar_factors) – Solcasts sol × faktor."""
+        (solar_snow.solar_factors) – Solcasts sol × faktor.
+
+        full_charge_by: batteriet ska vara på 100 % då (underhållsfulladdning,
+        battery_care). Taket höjs från max-SOC och brist vid tidpunkten kostar
+        _FULL_CHARGE_PENALTY, så DP väljer själv de billigaste kvartarna före."""
         now_a = now if now.tzinfo else now.astimezone()
         horizon_end = now_a + timedelta(hours=_PLAN_HORIZON_H)
         cap = battery_capacity_kwh
         e_min = cap * self.battery_min_soc / 100.0
-        e_max = cap * self.battery_max_soc / 100.0
+        e_max = cap * (100.0 if full_charge_by else self.battery_max_soc) / 100.0
         e_now = min(max(cap * battery_soc_pct / 100.0, e_min), e_max)
         reserve_kwh = min(e_max, e_min + self.reserve_margin_kwh)
 
@@ -318,7 +324,12 @@ class DPPlanner:
         state_idx = np.arange(n_states)[:, None]
         policy = np.zeros((n, n_states), dtype=np.int16)
         values_t0 = None
+        t_full = None
+        if full_charge_by is not None:
+            t_full = next((t for t, s in enumerate(slots) if s.end >= full_charge_by), None)
         for t in range(n - 1, -1, -1):
+            if t == t_full:
+                cost_to_go = cost_to_go + (energies[-1] - energies) * _FULL_CHARGE_PENALTY
             h = hours[t]
             k_up = int(math.floor(charge_cap_kw[t] * h * eta_leg / _STEP_KWH + 1e-9))
             k_dn = int(math.floor(battery_max_power_kw * h / eta_leg / _STEP_KWH + 1e-9))
@@ -406,6 +417,12 @@ class DPPlanner:
         if solar_factor_by_date:
             days = ", ".join(f"{d:%d/%m} ×{f:.2f}" for d, f in sorted(solar_factor_by_date.items()))
             notes += f" | snö på panelerna: sol {days}"
+        summary = plan_summary(planned, slot_buy, now_a, v_stored, protected_now_kwh, protect_price,
+                               at_min=e_now <= reserve_kwh + _STEP_KWH)
+        if full_charge_by:
+            summary = (f"Underhållsfulladdning, fullt senast {full_charge_by.astimezone():%d/%m %H:%M}. "
+                       + summary)
+            notes += " | underhållsfulladdning"
         return DayPlan(
             generated_at=now_a,
             valid_until=now_a + timedelta(minutes=15),
@@ -420,8 +437,8 @@ class DPPlanner:
             marginal_value_charge_sek_kwh=v_stored * eta_leg,
             slots=planned,
             notes=notes,
-            summary=plan_summary(planned, slot_buy, now_a, v_stored, protected_now_kwh, protect_price,
-                                 at_min=e_now <= reserve_kwh + _STEP_KWH),
+            summary=summary,
+            full_charge_by=full_charge_by,
             protected_kwh=protected_now_kwh,
             protect_price_sek=protect_price,
         )

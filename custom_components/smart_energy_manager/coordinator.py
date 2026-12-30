@@ -46,7 +46,7 @@ from .const import (
     CONF_SOLCAST_TODAY, CONF_SOLCAST_TODAY_DETAILED, CONF_SOLCAST_TOMORROW, CONF_ACTUAL_SOLAR_DAILY_ENTITY,
     CONF_GRID_FEES, CONF_ENERGY_TAX, CONF_VAT_RATE, CONF_SELL_EXTRA_REVENUE,
     CONF_MAX_CURRENT_PER_PHASE, CONF_GRID_VOLTAGE, CONF_MAX_EXPORT_W, DEFAULT_MAX_EXPORT_W,
-    CONF_BATTERY_MIN_SOC, CONF_BATTERY_MAX_SOC,
+    CONF_BATTERY_MIN_SOC, CONF_BATTERY_MAX_SOC, CONF_BATTERY_CARE_ENTITY,
     CONF_BATTERY_AC_DISCHARGE_ENERGY_ENTITY, CONF_BATTERY_AC_CHARGE_ENERGY_ENTITY,
     CONF_HOUSE_LOAD_ENTITY, CONF_GRID_POWER_UNIT, CONF_EV_POWER_UNIT,
     UNIT_W, UNIT_KW,
@@ -73,6 +73,7 @@ from .energy_controller import (
 )
 from .energy_planner import DayPlan
 from .dp_planner import DPPlanner, calibrated_daily_levels, plan_if_fresh
+from .battery_care import FullChargeScheduler
 from .legionella import LegionellaManager
 from .savings_tracker import DailySavingsTracker
 from .solar_snow import SnowState, solar_factors, update_snow_state
@@ -148,6 +149,9 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
         self._state: Optional[EnergyState] = None
         self._controller = self._build_controller()
         self._legionella = LegionellaManager(hass, self._config)
+        self._full_charge = FullChargeScheduler()
+        self._battery_care_active = False
+        self._plan_full_charge_by: Optional[datetime] = None
         self._price_scheduler = PriceScheduler(
             grid_fees_sek=float(self._config.get(CONF_GRID_FEES, DEFAULT_GRID_FEES)),
             energy_tax_sek=float(self._config.get(CONF_ENERGY_TAX, DEFAULT_ENERGY_TAX)),
@@ -1464,6 +1468,7 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
             hot_water_temp = self._get_hot_water_temp()
 
             self._update_consumption_trackers(now, yesterday_kwh, outdoor_temp, legionella_switch_on)
+            self._battery_care_active, days_since_full = self._read_battery_care()
             legionella_active, legionella_reason = self._legionella.should_run_now(
                 now, solar_surplus_w,
                 switch_is_on=legionella_switch_on,
@@ -1471,6 +1476,7 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
                 price_schedule=price_schedule,
                 house_load_w=house_load_avg_w if house_load_avg_w is not None else house_load_w,
                 future_solar=self._get_future_solar_hourly(now),
+                blocked_reason="Sonnen underhållsladdar" if self._battery_care_active else None,
             )
 
             state = self._build_energy_state(
@@ -1495,12 +1501,14 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
                 predicted_daily_kwh=predicted_daily_kwh,
                 solar_takeover_dt=solar_takeover_dt,
             )
+            state.battery_care_active = self._battery_care_active
             self._state = state
+            full_charge_by = self._update_full_charge(now, state, price_schedule, days_since_full)
 
             pv_production_ratio = self._update_pv_production_ratio(now, state.solar_forecast_today_kwh)
             self._update_snow(now, state.outdoor_temp_c)
 
-            await self._maybe_rebuild_plan(now, state, price_schedule, pv_production_ratio)
+            await self._maybe_rebuild_plan(now, state, price_schedule, pv_production_ratio, full_charge_by)
             active_plan = self._apply_active_plan(now, state)
             decision = await self._decide_and_execute(
                 now, state, active_plan, solar_surplus_w, legionella_active, legionella_reason,
@@ -1911,8 +1919,35 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
             solar_takeover_dt=solar_takeover_dt,
         )
 
+    def _read_battery_care(self) -> tuple[bool, Optional[float]]:
+        """(Sonnen underhållsladdar, dagar sedan senaste fulladdning)."""
+        entity_id = self._config.get(CONF_BATTERY_CARE_ENTITY)
+        st = self.hass.states.get(entity_id) if entity_id else None
+        if st is None:
+            return False, None
+        active = str(st.state).lower() in ("true", "on")
+        try:
+            days = float(st.attributes["seconds_since_full_charge"]) / 86400.0
+        except (KeyError, TypeError, ValueError):
+            days = None
+        return active, days
+
+    def _update_full_charge(
+        self, now: datetime, state: EnergyState, price_schedule, days_since_full: Optional[float],
+    ) -> Optional[datetime]:
+        # Under Sonnens egen laddning finns inget att beställa.
+        if state.battery_care_active or not price_schedule:
+            return None
+        eta_leg = float(self._config.get(CONF_ETA_ROUNDTRIP, DEFAULT_ETA_ROUNDTRIP)) ** 0.5
+        missing_kwh = state.battery_capacity_kwh * max(0.0, 100.0 - state.battery_soc_pct) / 100.0
+        return self._full_charge.update(
+            now if now.tzinfo else now.astimezone(), days_since_full, state.battery_soc_pct,
+            price_schedule.slots, missing_kwh / eta_leg, state.battery_max_power_kw,
+        )
+
     async def _maybe_rebuild_plan(
         self, now: datetime, state: EnergyState, price_schedule, pv_production_ratio: float,
+        full_charge_by: Optional[datetime] = None,
     ) -> None:
         """Bygg om dag-framåt-planen när den gått ut eller indata ändrats."""
         c = self._config
@@ -1934,8 +1969,10 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
         snow_sig = (self._snow.covered, round(self._snow.ratio * 20) / 20)
         if not (plan_expired or ps_sig != self._last_plan_ps_sig
                 or legionella_window != self._plan_legionella_window
-                or snow_sig != self._plan_snow_sig):
+                or snow_sig != self._plan_snow_sig
+                or full_charge_by != self._plan_full_charge_by):
             return
+        self._plan_full_charge_by = full_charge_by
         self._plan_legionella_window = legionella_window
         self._plan_snow_sig = snow_sig
         known_loads = []
@@ -1979,6 +2016,7 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
                 phase_limit_a=self._controller.max_current_effective,
                 grid_voltage=self._controller.voltage,
                 solar_factor_by_date=self._solar_factors or None,
+                full_charge_by=full_charge_by,
             ))
             self._last_plan_ps_sig = ps_sig
             _LOGGER.info(
@@ -1999,6 +2037,7 @@ class SmartEnergyCoordinator(DataUpdateCoordinator):
                 _LOGGER.info("Ny plan – exekutorn följer planen igen")
         self._plan_stale = active_plan is None and self._day_plan is not None
         if active_plan:
+            state.battery_full_charge = active_plan.full_charge_by is not None
             _cs = active_plan.slot_at(now)
             state.plan_action = _cs.action if _cs else None
             state.plan_export_floor_kwh = active_plan.export_floor_kwh

@@ -231,6 +231,10 @@ class EnergyState:
 
     # Legionella
     legionella_active: bool = False
+    # Sonnen underhållsladdar på egen hand och lyder inga börvärden.
+    battery_care_active: bool = False
+    # Planen har beställt en underhållsfulladdning: taket är 100 %, inte max-SOC.
+    battery_full_charge: bool = False
 
     # Nät
     grid_power_l1: float = 0.0
@@ -468,7 +472,7 @@ class EnergyController:
         # faktiskt blir negativt.
         ps = state.price_schedule
         had_negative_today = ps is not None and ps.negative_slots_passed_today > 0
-        _charge_max_soc = self.battery_max_soc
+        _charge_max_soc = self._max_soc(state)
         if ps and ps.should_absorb_proactively and not negative_price:
             decision.reason += f" | Headroom inför neg pris ({ps.negative_slots_ahead} slots inom 8h)"
             effective_max_soc = self.battery_max_soc - (ps.recommended_headroom * 100)
@@ -481,7 +485,7 @@ class EnergyController:
             remaining_w = max(0.0, solar_surplus_w)
             steps: list[str] = []
 
-            if battery_soc < self.battery_max_soc:
+            if battery_soc < self._max_soc(state):
                 charge_w = state.battery_max_power_kw * 1000
                 decision.battery_charge_power_w = charge_w
                 remaining_w = max(0.0, remaining_w - charge_w)
@@ -777,7 +781,7 @@ class EnergyController:
         buy = state.buy_price_sek_kwh
         sell = state.sell_price_sek_kwh
         v_charge = plan.marginal_value_charge_sek_kwh
-        can_charge = state.battery_soc_pct < self.battery_max_soc
+        can_charge = state.battery_soc_pct < self._max_soc(state)
         can_discharge = state.battery_soc_pct > self.battery_min_soc
         act = slot.action
         batt_surplus_w = plan_surplus_charge_w(
@@ -837,6 +841,12 @@ class EnergyController:
         precis ändrats. Delad mellan coordinator.py och backtest-simulatorn
         (testdata/backtest.py), så att backtesten speglar driften.
         """
+        if operating_mode == MODE_AUTO and state.battery_care_active:
+            decision.battery_charge_power_w = 0.0
+            decision.battery_discharge_power_w = 0.0
+            decision.reason = f"{decision.reason} | Sonnen underhållsladdar – batteriet styrs inte"
+            return self._apply_phase_limits(state, decision)
+
         if not day_plan or operating_mode != MODE_AUTO:
             return decision
 
@@ -1097,6 +1107,9 @@ class EnergyController:
         return decision
 
     # ── Hjälpare ──────────────────────────────────────────────────────
+
+    def _max_soc(self, state: EnergyState) -> float:
+        return 100.0 if state.battery_full_charge else self.battery_max_soc
 
     def _house_load(self, state: EnergyState) -> float:
         if state.house_load_w > 0:

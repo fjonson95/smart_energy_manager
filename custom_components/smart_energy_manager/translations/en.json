@@ -63,7 +63,8 @@
           "eta_roundtrip": "Battery round-trip efficiency (0.5-1.0)",
           "battery_power_inverted": "Inverted battery power sign (Sonnenbatterie: positive = discharging)",
           "battery_ac_discharge_energy_entity": "Cumulative AC discharge energy (kWh, optional – for equivalent full cycles and measured efficiency)",
-          "battery_ac_charge_energy_entity": "Cumulative AC charge energy (kWh, optional – for measured efficiency)"
+          "battery_ac_charge_energy_entity": "Cumulative AC charge energy (kWh, optional – for measured efficiency)",
+          "battery_care_entity": "Battery care active (Sonnen, optional – lets SEM do the full charge itself in time)"
         }
       },
       "heat_pump": {
@@ -232,7 +233,8 @@
           "eta_roundtrip": "Battery round-trip efficiency (0.5-1.0)",
           "battery_power_inverted": "Inverted battery power sign (Sonnenbatterie: positive = discharging)",
           "battery_ac_discharge_energy_entity": "Cumulative AC discharge energy (kWh, optional – for equivalent full cycles and measured efficiency)",
-          "battery_ac_charge_energy_entity": "Cumulative AC charge energy (kWh, optional – for measured efficiency)"
+          "battery_ac_charge_energy_entity": "Cumulative AC charge energy (kWh, optional – for measured efficiency)",
+          "battery_care_entity": "Battery care active (Sonnen, optional – lets SEM do the full charge itself in time)"
         }
       },
       "heat_pump_opts": {

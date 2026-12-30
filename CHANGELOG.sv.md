@@ -4,6 +4,16 @@ Alla nämnvärda ändringar i Smart Energy Manager. Se [README.sv.md](README.sv.
 
 Backtestsiffror är besparing mot ett hus utan batteri. Från 0.9.81 är de lagerjusterade (energin kvar i batteriet räknas med): sommar = `testdata/history`, vinter = jan–apr 2026, "utan facit" = 27 okt–10 nov och 10–14 nov med riktiga Solcast-prognoser.
 
+## 0.9.101 – 2026-12-30 – SEM fulladdar batteriet innan Sonnen tar över
+
+**Nytt**
+- Med den nya inställningen "Batteriunderhåll aktivt" fulladdar SEM batteriet till 100 % innan Sonnen startar sin egen underhållsladdning: från dag 23 sedan senaste fulladdningen om det finns ett billigt fönster, från dag 28 i billigaste kända fönstret. Fasskyddet stryper laddningen som vanligt. Planens sammanfattning säger att det är en underhållsfulladdning.
+
+**Ändrat**
+- Medan Sonnen underhållsladdar själv beordrar SEM inget till batteriet och startar ingen legionellakörning, inte heller sista dagen.
+
+**Verifierat:** pytest 148 godkända med och utan Home Assistant; sommarbacktest 212,95 kr, vinter 1 357,69 kr (oförändrade). Ännu inte verifierat skarpt: en fulladdning som SEM startat.
+
 ## 0.9.100 – 2026-12-24 – Batteriet håller inte inne när en bil är vald
 
 **Rättat**

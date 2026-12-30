@@ -66,6 +66,9 @@ CONF_BATTERY_MAX_SOC = "battery_max_soc"
 # anläggningen – gäller INTE generellt för andra batterier/config-defaulten).
 CONF_BATTERY_AC_DISCHARGE_ENERGY_ENTITY = "battery_ac_discharge_energy_entity"
 CONF_BATTERY_AC_CHARGE_ENERGY_ENTITY = "battery_ac_charge_energy_entity"
+# Sonnens "Batteriunderhåll aktivt" (state True/False, attribut
+# seconds_since_full_charge). Utan den planerar SEM ingen egen fulladdning.
+CONF_BATTERY_CARE_ENTITY = "battery_care_entity"
 
 # ── Elpanna / värmepump ───────────────────────────────────────────────────────
 CONF_HEAT_PUMP_POWER = "heat_pump_power_entity"

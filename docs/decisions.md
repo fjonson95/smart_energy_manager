@@ -1052,3 +1052,13 @@ Samtidigt: "Elpatron uppvärmning senaste dygnet" hade `device_class energy` + `
 **Kostnad:** ~2,4 kWh som inte laddades ur vid ~2,48 kr ersattes med nattel för ~1,15 kr / η ≈ 1,36 kr, minus cykelkostnad → ~2,5 kr den kvällen; återkommer varje kväll en bil väljs före kvällstoppen.
 
 **Beslut:** reserven i DP är bara min-SOC (B3: reserv 0); inställningen `ev_reserve_margin_kwh` tas bort. Backtesten matade aldrig EV-reserven, så siffrorna är oförändrade.
+
+## 2026-12-26 – Sonnens underhållsladdning; SEM fulladdar själv i god tid (0.9.101)
+
+**Iakttagelse:** 14:51 startade Sonnen `INFO_BATTERY_CARE` (orsak Maintenance) när SOC nått 7 %, 2 603 064 s (30,1 dygn) efter senaste fulladdningen, och laddade med 9,9 kW. SEM beordrade samtidigt urladdning, utan effekt. Uppmätt fasström 14:50–17:33: L1 upp till 37,1 A och ~26 min över 20 A, L2 upp till 25,9 A, L3 17,1 A (huvudsäkring 20 A, höll). Elpatronen var av; SEM loggade "inget mer att strypa" men kunde inget göra. Köppris ~1,05–1,10 kr mot ~0,87 kr kommande natt, ~5 kr extra.
+
+**Antaganden:** gränsen ~30 dagar bygger på denna enda händelse. 98 % natten 23→24 dec nollställde inte räknaren, så SEM går till 100 %. **Att verifiera:** att räknaren nollställs av kvällens laddning respektive av SEM:s egen. Gör den inte det försöker SEM igen tidigast efter 3 dygn.
+
+**Beslut:** dag 23/28 och 100 % (bekräftat av användaren). Straff i DP (10 kr/kWh vid tidpunkten) i stället för ett fast fönster, så att planen själv väljer billigaste kvartarna och fasskyddet får stryka i dem. Extra VV behövde ingen spärr – fasskyddet räknar redan dess last; Legionella gjorde det inte.
+
+**Utfall 28–30 dec:** underhållet pågick 26 dec 14:51 – 28 dec 18:53 (52 h). Batteriet stod på 98–99 % utan urladdning från ~18:00 den 26:e och slutade först när verklig SOC nått 100 %; räknaren nollställdes då. 30 dec nådde batteriet 100 % i vanlig drift och räknaren började om när nivån gick ner till 99 %. Tröskeln 99,5 % i `battery_care` behålls. Om 99 % räcker är okänt.

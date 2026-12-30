@@ -63,7 +63,8 @@
           "eta_roundtrip": "Batteriets tur-och-retur-verkningsgrad (0.5-1.0)",
           "battery_power_inverted": "Inverterat tecken på batterieffekt (Sonnenbatterie: positiv = urladdning)",
           "battery_ac_discharge_energy_entity": "Ackumulerad AC-urladdning (kWh, valfri – för ekvivalenta fullcykler och uppmätt verkningsgrad)",
-          "battery_ac_charge_energy_entity": "Ackumulerad AC-laddning (kWh, valfri – för uppmätt verkningsgrad)"
+          "battery_ac_charge_energy_entity": "Ackumulerad AC-laddning (kWh, valfri – för uppmätt verkningsgrad)",
+          "battery_care_entity": "Batteriunderhåll aktivt (Sonnen, valfri – SEM fulladdar då själv i god tid)"
         }
       },
       "heat_pump": {
@@ -232,7 +233,8 @@
           "eta_roundtrip": "Batteriets tur-och-retur-verkningsgrad (0.5-1.0)",
           "battery_power_inverted": "Inverterat tecken på batterieffekt (Sonnenbatterie: positiv = urladdning)",
           "battery_ac_discharge_energy_entity": "Ackumulerad AC-urladdning (kWh, valfri – för ekvivalenta fullcykler och uppmätt verkningsgrad)",
-          "battery_ac_charge_energy_entity": "Ackumulerad AC-laddning (kWh, valfri – för uppmätt verkningsgrad)"
+          "battery_ac_charge_energy_entity": "Ackumulerad AC-laddning (kWh, valfri – för uppmätt verkningsgrad)",
+          "battery_care_entity": "Batteriunderhåll aktivt (Sonnen, valfri – SEM fulladdar då själv i god tid)"
         }
       },
       "heat_pump_opts": {

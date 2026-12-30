@@ -114,6 +114,7 @@ class LegionellaManager:
         price_schedule: Optional[PriceSchedule] = None,
         house_load_w: float = 0.0,
         future_solar: Optional[list[tuple[datetime, float]]] = None,  # (timstart, p10-kW) för dagar bortom prishorisonten
+        blocked_reason: Optional[str] = None,  # hindrar en ny start, även på max-dagen
     ) -> tuple[bool, str]:
         """
         Returnera (ska_hålla_switch_på, orsak).
@@ -216,6 +217,9 @@ class LegionellaManager:
 
         if not due:
             return False, f"legionella: {days_since:.1f} dagar sedan senaste (körs tidigast efter {min_days}, senast {max_days})"
+
+        if blocked_reason:
+            return False, f"legionella: väntar – {blocked_reason}"
 
         slots = [s for s in (price_schedule.slots if price_schedule else []) if s.end > now]
         if not slots:
